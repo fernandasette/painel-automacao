@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lista de produtos</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FBF6F4">
+  <meta property="og:title" content="Lista de produtos">
+  <meta property="og:type" content="website">
+  <link rel="preconnect" href="https://tjsclloamwhqvblzmuro.supabase.co">
+  <style>
+    :root {
+      --fundo: #FBF6F4; --cartao: #FFFFFF; --texto: #2B2326; --suave: #75666B; --linha: #EFE3DF;
+      --cor: #B4475F; --cor-escura: #933850; --cor-clara: #F8E4E7; --raio: 16px;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 64px; }
+    body {
+      margin: 0; background: var(--fundo); color: var(--texto);
+      font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .pagina { max-width: 560px; margin: 0 auto; padding: 28px 16px 40px; }
+
+    header { text-align: center; padding: 6px 6px 18px; }
+    header h1 { font-size: 26px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+    header p { margin: 0 auto; color: var(--suave); font-size: 15px; max-width: 420px; }
+
+    .grupos {
+      position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; overflow-x: auto;
+      margin: 0 -16px 8px; padding: 10px 16px; background: rgba(251, 246, 244, 0.94);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); scrollbar-width: none;
+    }
+    .grupos::-webkit-scrollbar { display: none; }
+    .grupos a {
+      flex: none; text-decoration: none; color: var(--texto); background: var(--cartao);
+      border: 1px solid var(--linha); border-radius: 999px; padding: 7px 13px; font-size: 14px; white-space: nowrap;
+    }
+    .grupos a:active { background: var(--cor-clara); }
+
+    section { margin-top: 22px; }
+    section h2 { font-size: 17px; margin: 0 0 10px 4px; display: flex; align-items: baseline; gap: 8px; }
+    section h2 small { color: var(--suave); font-weight: 400; font-size: 13px; }
+
+    .produto {
+      display: grid; grid-template-columns: 84px 1fr; gap: 14px; align-items: center;
+      background: var(--cartao); border: 1px solid var(--linha); border-radius: var(--raio);
+      padding: 12px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(43, 35, 38, 0.04);
+    }
+    .foto {
+      width: 84px; height: 84px; border-radius: 12px; overflow: hidden; background: var(--cor-clara);
+      display: grid; place-items: center; font-size: 30px;
+    }
+    .foto img { width: 100%; height: 100%; object-fit: cover; display: block; background: #fff; }
+    .info { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .nome { font-weight: 650; font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
+    .detalhe { color: var(--suave); font-size: 13.5px; line-height: 1.35; }
+    .linha-compra { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+    .loja { font-size: 12px; color: var(--suave); }
+    .comprar {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px;
+      padding: 0 18px; border-radius: 999px; background: var(--cor); color: #fff; text-decoration: none;
+      font-weight: 650; font-size: 15px; margin-left: auto; transition: background .15s;
+    }
+    .comprar:hover, .comprar:active { background: var(--cor-escura); }
+    .comprar:focus-visible { outline: 3px solid var(--texto); outline-offset: 2px; }
+
+    .aviso {
+      margin-top: 26px; padding: 14px 16px; border-radius: var(--raio); background: var(--cartao);
+      border: 1px dashed #E2CCC6; color: var(--suave); font-size: 14px; white-space: pre-line;
+    }
+    footer { text-align: center; color: var(--suave); font-size: 12px; margin-top: 22px; }
+
+    .esqueleto { height: 110px; border-radius: var(--raio); background: linear-gradient(90deg, #F3EAE7, #FBF4F2, #F3EAE7); background-size: 200% 100%; animation: brilho 1.2s infinite; margin-bottom: 10px; }
+    @keyframes brilho { to { background-position: -200% 0; } }
+    .vazio { text-align: center; padding: 60px 10px; color: var(--suave); }
+    .vazio b { display: block; color: var(--texto); font-size: 18px; margin-bottom: 6px; }
+
+    @media (max-width: 340px) { .produto { grid-template-columns: 68px 1fr; gap: 10px; } .foto { width: 68px; height: 68px; } }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .esqueleto { animation: none; } }
+  </style>
+</head>
+<body>
+  <main class="pagina" id="pagina">
+    <div class="esqueleto" style="height:70px;margin:10px 30px 24px"></div>
+    <div class="esqueleto"></div><div class="esqueleto"></div><div class="esqueleto"></div>
+  </main>
+
+  <script src="../js/config.js?v=10"></script>
+  <script>
+  (function () {
+    "use strict";
+    var raiz = document.getElementById("pagina");
+    var esc = function (s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; });
+    };
+    var seguro = function (u) { u = String(u || "").trim(); if (/^www\./i.test(u)) u = "https://" + u; return /^https:\/\//i.test(u) ? u : ""; };
+    var loja = function (u) { return /shopee|collshp/i.test(u) ? "Shopee" : /meli\.la|mercadoli[bv]re/i.test(u) ? "Mercado Livre" : /amazon|amzn/i.test(u) ? "Amazon" : ""; };
+    var ancora = function (t, i) { return "g" + i + "-" + String(t).normalize("NFD").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 30); };
+
+    function produtoHtml(p) {
+      var link = seguro(p.link);
+      if (!link || !String(p.nome || "").trim()) return "";
+      var foto = seguro(p.foto);
+      var l = loja(link);
+      return '<article class="produto">' +
+        '<div class="foto">' + (foto ? '<img src="' + esc(foto) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.textContent=\'🛍️\'">' : "🛍️") + "</div>" +
+        '<div class="info"><div class="nome">' + esc(p.nome) + "</div>" +
+        (String(p.detalhe || "").trim() ? '<div class="detalhe">' + esc(p.detalhe) + "</div>" : "") +
+        '<div class="linha-compra"><span class="loja">' + (l ? "na " + esc(l) : "") + "</span>" +
+        '<a class="comprar" href="' + esc(link) + '" target="_blank" rel="noopener nofollow">Comprar 🛒</a></div></div></article>';
+    }
+
+    function desenhar(d) {
+      var secoes = (d.secoes || []).map(function (s) {
+        return { titulo: String(s.titulo || "").trim(), produtos: (s.produtos || []).filter(function (p) { return seguro(p.link) && String(p.nome || "").trim(); }) };
+      }).filter(function (s) { return s.produtos.length; });
+      document.title = d.titulo || "Lista de produtos";
+      var comTitulo = secoes.filter(function (s) { return s.titulo; });
+      var h = "<header><h1>" + esc(d.titulo || "Meus produtos") + "</h1>" + (String(d.intro || "").trim() ? "<p>" + esc(d.intro) + "</p>" : "") + "</header>";
+      if (comTitulo.length > 1) {
+        h += '<nav class="grupos" aria-label="Grupos">' + secoes.map(function (s, i) { return s.titulo ? '<a href="#' + ancora(s.titulo, i) + '">' + esc(s.titulo) + "</a>" : ""; }).join("") + "</nav>";
+      }
+      h += secoes.map(function (s, i) {
+        return '<section id="' + ancora(s.titulo || "grupo", i) + '">' +
+          (s.titulo ? "<h2>" + esc(s.titulo) + " <small>" + s.produtos.length + (s.produtos.length === 1 ? " item" : " itens") + "</small></h2>" : "") +
+          s.produtos.map(produtoHtml).join("") + "</section>";
+      }).join("");
+      if (!secoes.length) h += '<div class="vazio"><b>Nenhum produto por aqui ainda</b>Volte mais tarde 🤍</div>';
+      if (String(d.aviso || "").trim()) h += '<div class="aviso">💡 ' + esc(d.aviso) + "</div>";
+      if (d.updated_at) h += "<footer>Atualizada em " + new Date(d.updated_at).toLocaleDateString("pt-BR") + "</footer>";
+      raiz.innerHTML = h;
+    }
+
+    function erro(t) { raiz.innerHTML = '<div class="vazio"><b>' + esc(t) + "</b>Confira se o link está certinho.</div>"; }
+
+    var busca = new URLSearchParams(location.search);
+    // prévia do painel: recebe a lista pronta, sem ler do banco
+    if (busca.has("previa")) {
+      window.addEventListener("message", function (e) {
+        if (e.origin === location.origin && e.data && e.data.tipo === "lista") desenhar(e.data.dados || {});
+      });
+      if (window.parent !== window) window.parent.postMessage({ tipo: "lista-pronta" }, location.origin);
+      return;
+    }
+
+    // o endereço é /lista/?carro (ou /lista/?l=carro)
+    var slug = (busca.get("l") || location.search.replace(/^\?/, "").split("&")[0].split("=")[0] || "").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(slug)) { erro("Lista não encontrada"); return; }
+    var C = window.APP_CONFIG || {};
+    fetch(C.SUPABASE_URL + "/rest/v1/listas?select=titulo,intro,aviso,secoes,updated_at&publicado=eq.true&slug=eq." + slug, {
+      headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: "Bearer " + C.SUPABASE_ANON_KEY },
+    })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+      .then(function (l) { if (l && l[0]) desenhar(l[0]); else erro("Lista não encontrada"); })
+      .catch(function () { erro("Não deu pra carregar a lista"); });
+  })();
+  </script>
+</body>
+</html>

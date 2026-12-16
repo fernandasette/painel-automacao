@@ -46,6 +46,7 @@
     instagram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".6" fill="currentColor"/></svg>',
     sair: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
     grafico: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    lista: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6h.01M6 12h.01M6 18h.01"/><path d="M10 6h10M10 12h10M10 18h10"/></svg>',
     portfolio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
     chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/></svg>',
   };
@@ -199,6 +200,7 @@
             <a class="item-menu" href="#/inicio" data-rota="inicio">${ICONES.inicio}Início</a>
             <a class="item-menu" href="#/calendario" data-rota="calendario">${ICONES.calendario}Calendário</a>
             <a class="item-menu" href="#/instagram/automacoes" data-rota="instagram">${ICONES.instagram}Instagram</a>
+            <a class="item-menu" href="#/listas" data-rota="listas">${ICONES.lista}Listas</a>
             <a class="item-menu" href="#/portfolio" data-rota="portfolio">${ICONES.portfolio}Portfólio</a>
           </nav>
           <div class="rodape">
@@ -220,6 +222,7 @@
     $$(".item-menu[data-rota]").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota));
     $("#pagina").classList.remove("larga");
     if (rota === "portfolio") return window.PortfolioAdmin ? PortfolioAdmin.abrir($("#pagina")) : null;
+    if (rota === "listas") return window.ListasAdmin ? ListasAdmin.abrir($("#pagina"), partes[1] || "") : null;
     if (rota === "calendario") return telaCalendario();
     if (rota === "instagram") return telaInstagram(partes[1] === "metricas" ? "metricas" : "automacoes");
     return telaInicio();
@@ -230,6 +233,15 @@
     if (voltandoHash) { voltandoHash = false; return; }
     if (window.Editor && Editor.aberto()) {
       if (!(await Editor.fechar())) return;
+    }
+    // saindo de uma lista com alteração não salva
+    if (window.ListasAdmin && ListasAdmin.sujo() && !location.hash.startsWith("#/listas/")) {
+      if (!(await confirmar("Sair sem salvar?", "Você tem alterações na lista que não foram salvas.", { sim: "Sair sem salvar", nao: "Voltar e salvar", perigo: true }))) {
+        voltandoHash = true;
+        history.back();
+        return;
+      }
+      ListasAdmin.descartar();
     }
     // saindo do portfólio com alteração não salva
     if (window.PortfolioAdmin && PortfolioAdmin.sujo() && !location.hash.startsWith("#/portfolio")) {

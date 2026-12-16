@@ -227,7 +227,10 @@ export const TEXTO_PLANO_B =
  * e deixa a automação guardada. Quando ela mandar qualquer mensagem no direct (até 7 dias),
  * recebe a automação normalmente. No máximo 1 aviso por pessoa por automação a cada 7 dias.
  */
-export async function planoB(auto: Automacao, c: { userId: string; username?: string; commentId: string; mediaId?: string }) {
+export async function planoB(
+  auto: Automacao, c: { userId: string; username?: string; commentId: string; mediaId?: string },
+  motivo = "a DM não chegou: respondi no comentário pedindo um oi",
+) {
   const bruto = auto.flow?.fallback_reply;
   const texto = bruto === undefined || bruto === null ? TEXTO_PLANO_B : String(bruto).trim();
   if (!texto) return false; // desligado na automação
@@ -239,7 +242,7 @@ export async function planoB(auto: Automacao, c: { userId: string; username?: st
   await responderComentario(c.commentId, auto, texto);
   await registrar({
     ig_user_id: c.userId, username: c.username, automation_id: auto.id, canal: "comentario", tipo: "plano_b",
-    status: "ok", motivo: "a DM não chegou: respondi no comentário pedindo um oi", media_id: c.mediaId, comment_id: c.commentId,
+    status: "ok", motivo, media_id: c.mediaId, comment_id: c.commentId,
   });
   const { data: lead } = await db.from("ig_leads").select("extra").eq("ig_user_id", c.userId).maybeSingle();
   await salvarLead(c.userId, {

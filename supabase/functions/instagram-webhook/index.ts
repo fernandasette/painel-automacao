@@ -103,6 +103,9 @@ async function tratarComentario(v: any) {
   const eu = await minhaConta();
   if (eu.ids.has(String(userId)) || (eu.username && semAcento(username) === semAcento(eu.username))) return;
 
+  // 2b. "não chegou nada": quem recebeu a DM por comentário há pouco e reclama no comentário
+  if (reclamouQueNaoChegou(texto) && (await tratarReclamacao({ userId, username, commentId, mediaId }))) return;
+
   // 3. acha a automação
   const auto = await acharAutomacaoComentario(texto, mediaId);
   if (!auto) return;
@@ -147,6 +150,39 @@ async function tratarComentario(v: any) {
     // a conta da pessoa não recebe DM: pede um "oi" no comentário e guarda a automação pra quando ela chamar
     if (res.naoRecebe) await planoB(auto, { userId, username, commentId, mediaId });
   }
+}
+
+/** "não chegou", "não recebi", "cadê", "chegou nada"... */
+export function reclamouQueNaoChegou(texto: string): boolean {
+  const t = " " + semAcento(texto).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim() + " ";
+  return /\bn(ao|n|um)\b (me )?(chegou|chego|recebi|recebeu|veio|apareceu|apareceu nada|caiu|mandou|enviou|mandaram|enviaram|vi|ta (chegando|aparecendo|vindo))\b/.test(t) ||
+    /\b(chegou|recebi|veio|apareceu|caiu) (nada|nao)\b/.test(t) ||
+    /\bnada (chegou|veio|apareceu)\b/.test(t) ||
+    /\bcade\b/.test(t);
+}
+
+/**
+ * A pessoa recebeu a DM de uma automação por comentário nos últimos 7 dias, não tocou em nenhum botão
+ * e agora comentou que não chegou: responde com o texto do "Se a DM não chegar" e guarda a automação
+ * pra quando ela chamar no direct. Retorna true se tratou (aí o comentário não dispara mais nada).
+ */
+async function tratarReclamacao(c: { userId: string; username: string; commentId: string; mediaId: string }): Promise<boolean> {
+  const desde = new Date(Date.now() - 7 * 864e5).toISOString();
+  const { data } = await db.from("ig_deliveries").select("automation_id, media_id, ts")
+    .eq("ig_user_id", c.userId).eq("canal", "private_reply").eq("passo", "inicio").eq("status", "ok").gte("ts", desde);
+  const lista = ((data ?? []) as any[]).sort((a, b) => (a.media_id === c.mediaId ? 0 : 1) - (b.media_id === c.mediaId ? 0 : 1) || String(b.ts).localeCompare(String(a.ts)));
+  const ultima = lista[0];
+  if (!ultima?.automation_id) return false; // não recebeu nada nosso: segue o fluxo normal
+
+  // tocou em botão depois? Então a DM chegou: não insiste
+  const { count } = await db.from("ig_deliveries").select("id", { count: "exact", head: true })
+    .eq("ig_user_id", c.userId).eq("automation_id", ultima.automation_id).eq("tipo", "toque").gte("ts", ultima.ts);
+  if ((count ?? 0) > 0) return false;
+
+  const auto = await carregarAuto(ultima.automation_id);
+  if (!auto?.active) return false;
+  await planoB(auto, c, "a pessoa comentou que não chegou: respondi pedindo um oi"); // já faz no máx. 1x a cada 7 dias
+  return true;
 }
 
 /** Acha a automação certa (palavra + post). Se nenhuma, tenta as ARMADAS. */

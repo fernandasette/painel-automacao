@@ -6,7 +6,7 @@
 // =====================================================================
 import {
   aplicaNome, Botao, contemPalavra, db, enviarComFallback, enviarMensagem, Envio, env,
-  erroDeLimite, graph, GraphErro, motivoPt, Msg, normalizaUrl, perfil, Recipient, semAcento, sorteia,
+  erroDeLimite, graph, GraphErro, motivoPt, Msg, normalizaUrl, perfil, pessoaNaoRecebe, Recipient, semAcento, sorteia,
 } from "./ig.ts";
 
 // ---------- O formato do flow (seção 7 do prompt) ----------
@@ -29,7 +29,7 @@ export type Passo = {
 export type Automacao = {
   id: string; nome: string; keyword: string; match_any: boolean; active: boolean;
   media_ids: string[]; public_reply: string; public_reply_variants: string[];
-  flow: { steps?: Passo[]; repeat_message?: string; repeat_button?: { title: string; url: string }; [k: string]: unknown };
+  flow: { steps?: Passo[]; repeat_message?: string; repeat_button?: { title: string; url: string }; fallback_reply?: string | null; [k: string]: unknown };
   trigger_type: "comment" | "story_reply" | "dm"; bio_mode: boolean;
   pending_next: boolean; pending_caption: string | null; pending_since: string | null; pending_until: string | null;
 };
@@ -165,7 +165,7 @@ export type Contexto = {
  */
 export async function entregarAutomacao(
   auto: Automacao, c: Contexto, opts: { daFila?: boolean } = {},
-): Promise<{ status: "ok" | "throttled" | "erro"; motivo?: string }> {
+): Promise<{ status: "ok" | "throttled" | "erro"; motivo?: string; naoRecebe?: boolean }> {
   const porComentario = c.origem === "comment" && !!c.commentId;
   const canal = porComentario ? "private_reply" : "dm";
   const base = { ig_user_id: c.userId, username: c.username, automation_id: auto.id, canal, passo: "inicio", media_id: c.mediaId, comment_id: c.commentId };
@@ -215,7 +215,38 @@ export async function entregarAutomacao(
     return { status: "throttled", motivo };
   }
   await registrar({ ...base, tipo: "flow", status: "erro", motivo });
-  return { status: "erro", motivo };
+  return { status: "erro", motivo, naoRecebe: pessoaNaoRecebe(r.error) };
+}
+
+// ---------- PLANO B: a DM não chegou ----------
+export const TEXTO_PLANO_B =
+  'Tentei te mandar no direct, mas não consegui 🥺 Sua conta pode estar privada ou não aceitar mensagens de quem você não segue. Me manda um "oi" no direct que eu te envio na hora 💌';
+
+/**
+ * A DM não chegou por causa da conta da pessoa: responde no comentário pedindo um "oi"
+ * e deixa a automação guardada. Quando ela mandar qualquer mensagem no direct (até 7 dias),
+ * recebe a automação normalmente. No máximo 1 aviso por pessoa por automação a cada 7 dias.
+ */
+export async function planoB(auto: Automacao, c: { userId: string; username?: string; commentId: string; mediaId?: string }) {
+  const bruto = auto.flow?.fallback_reply;
+  const texto = bruto === undefined || bruto === null ? TEXTO_PLANO_B : String(bruto).trim();
+  if (!texto) return false; // desligado na automação
+  const desde = new Date(Date.now() - 7 * 864e5).toISOString();
+  const { count } = await db.from("ig_deliveries").select("id", { count: "exact", head: true })
+    .eq("ig_user_id", c.userId).eq("automation_id", auto.id).eq("tipo", "plano_b").gte("ts", desde);
+  if ((count ?? 0) > 0) return false;
+
+  await responderComentario(c.commentId, auto, texto);
+  await registrar({
+    ig_user_id: c.userId, username: c.username, automation_id: auto.id, canal: "comentario", tipo: "plano_b",
+    status: "ok", motivo: "a DM não chegou: respondi no comentário pedindo um oi", media_id: c.mediaId, comment_id: c.commentId,
+  });
+  const { data: lead } = await db.from("ig_leads").select("extra").eq("ig_user_id", c.userId).maybeSingle();
+  await salvarLead(c.userId, {
+    username: c.username,
+    extra: { ...(lead?.extra ?? {}), pendente: { automation_id: auto.id, ate: new Date(Date.now() + 7 * 864e5).toISOString() } },
+  });
+  return true;
 }
 
 /** Responde publicamente no comentário, sorteando entre as variações A/B. */

@@ -98,6 +98,19 @@ export function erroDuro(e?: GraphErro): boolean {
   return erroDeLimite(e) || e.code === 368 || m.includes("action is blocked") || m.includes("temporarily blocked");
 }
 
+/**
+ * A DM não chegou por causa da PESSOA (conta que não aceita mensagens, indisponível etc.),
+ * e não por limite, bloqueio, token ou permissão nossa.
+ */
+export function pessoaNaoRecebe(e?: GraphErro): boolean {
+  if (!e) return false;
+  if (erroDuro(e) || e.code === 190 || e.code === 200) return false;
+  const m = (e.message || "").toLowerCase();
+  return e.code === 551 || e.subcode === 2534014 ||
+    m.includes("not available") || m.includes("isn't available") || m.includes("is unavailable") ||
+    m.includes("cannot be messaged") || m.includes("can't be messaged") || m.includes("not accepting messages");
+}
+
 /** Motivo do erro em português (aparece no histórico do painel). */
 export function motivoPt(e?: GraphErro): string {
   if (!e) return "erro desconhecido";

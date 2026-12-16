@@ -538,7 +538,7 @@
     p.title = titulo;
   }
 
-  const NOME_TIPO = { gatilho: "Comentou", flow: "Mensagem", link: "Link enviado", toque: "Tocou no botão", recado: "Recado (comentou de novo)", bio: "Resposta link na bio", text: "Texto" };
+  const NOME_TIPO = { gatilho: "Comentou", flow: "Mensagem", link: "Link enviado", toque: "Tocou no botão", recado: "Recado (comentou de novo)", bio: "Resposta link na bio", plano_b: "DM não chegou: pediu um oi no comentário", text: "Texto" };
   const NOME_STATUS = { ok: "ok", erro: "erro", na_fila: "na fila", ignorado: "ignorado" };
 
   async function abrirHistorico(a) {

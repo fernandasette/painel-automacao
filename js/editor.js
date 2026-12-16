@@ -30,6 +30,7 @@
   let sujo = false;      // tem alteração não salva?
   let raiz = null;       // elemento .editor
   let postsCache = null; // posts da conta (ig-media)
+  const TEXTO_PLANO_B = "Tentei te mandar no direct, mas não consegui 🥺 Sua conta pode estar privada ou não aceitar mensagens de quem você não segue. Me manda um \"oi\" no direct que eu te envio na hora 💌";
   let topoPosts = [];    // posts escolhidos ao abrir: aparecem primeiro na grade
   let nomesArq = {};     // id do arquivo -> { nome, tipo }
   const linksIgnorados = new Set();
@@ -56,6 +57,7 @@
       follow_no_text: "Ainda não apareceu aqui, segue e toca de novo 👇",
       link_step_text: "Prontinho, {nome}! Aqui está 👇",
       repeat_on: false, repeat_message: "Já te mandei, tá aqui de novo 👇", repeat_title: "Acessar", repeat_url: "",
+      fallback_on: true, fallback_reply: TEXTO_PLANO_B,
       steps: [{ id: 2, message: "Aqui está, {nome}! 💌 Toca no botão pra acessar 👇", collect: "", collect_next: "",
         buttons: [{ title: "Acessar 👉", kind: "link", url: "", next: null }] }],
       _firstId: 1,
@@ -97,6 +99,9 @@
     if (R.repeat_on) R.repeat_message = flow.repeat_message;
     R.repeat_url = flow.repeat_button?.url || "";
     R.repeat_title = flow.repeat_button?.title || "Acessar";
+    // sem o campo (automações antigas/importadas) = ligado com o texto padrão; "" = desligado
+    R.fallback_on = flow.fallback_reply !== "";
+    R.fallback_reply = flow.fallback_reply || TEXTO_PLANO_B;
     R.steps = steps.slice(1).filter((s) => !s.auto).map((s) => ({
       id: s.id, message: s.message || "",
       collect: s.collect?.field || "", collect_next: s.collect?.next ?? "",
@@ -154,6 +159,7 @@
       steps: [first, ...userSteps, ...extras],
       repeat_message: R.repeat_on && R.trigger_type === "comment" ? R.repeat_message : "",
       repeat_button: R.repeat_on && repUrl ? { title: R.repeat_title || "Acessar", url: repUrl } : null,
+      fallback_reply: R.fallback_on ? (R.fallback_reply || "").trim() || TEXTO_PLANO_B : "",
       editor: {
         mode: R.action, has_button: R.has_button, button_title: R.button_title, link_url: url,
         follow_gate: R.follow_gate, assets: R.assets, follow_no_text: R.follow_no_text, link_step_text: R.link_step_text,
@@ -695,7 +701,12 @@
               </div>`).join("")}
             <button type="button" class="btn pequeno" data-act="lista-add" data-path="public_replies">+ Adicionar variação</button>
             <div class="ajuda">O sistema alterna entre as variações. Use pelo menos 3: a mesma frase repetida em todo comentário parece robô pro Instagram. ${E.bio_mode ? "" : "Só responde aqui depois que a DM saiu (ou ficou garantida na fila)."}</div>
-          </div>` : ""}
+          </div>
+          ${E.bio_mode ? "" : `
+          <div class="grupo">${interruptor("fallback_on", "Se a DM não chegar", "Quando o Instagram recusa a DM (conta que não aceita mensagens), responde no comentário pedindo um oi. Quando a pessoa chamar no direct, em até 7 dias, recebe esta automação.")}
+            ${E.fallback_on ? `<textarea class="campo" rows="3" style="margin-top:10px" data-path="fallback_reply">${esc(E.fallback_reply)}</textarea>
+            <div class="ajuda">No máximo 1 vez por pessoa a cada 7 dias.</div>` : ""}
+          </div>`}` : ""}
       </section>
 
       <section class="bloco cartao">

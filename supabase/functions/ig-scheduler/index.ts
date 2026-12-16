@@ -8,7 +8,7 @@
 // =====================================================================
 import { conta, CORS, db, exigeSched, graph, json, motivoPt } from "../_shared/ig.ts";
 import {
-  acharPasso, Automacao, enviarPasso, entregarAutomacao, pegarFicha, postServeNaArmada, registrar, salvarLead,
+  acharPasso, Automacao, enviarPasso, entregarAutomacao, pegarFicha, planoB, postServeNaArmada, registrar, salvarLead,
 } from "../_shared/motor.ts";
 
 const MAX_POR_RODADA = 3;              // o cron roda a cada minuto; poucos por vez
@@ -50,6 +50,10 @@ async function esvaziarFila() {
     if (res.status === "ok") {
       enviados++;
       await db.from("ig_send_queue").update({ status: "enviado", sent_at: new Date().toISOString() }).eq("id", item.id);
+    } else if (res.naoRecebe) {
+      // a conta da pessoa não recebe DM: tentar de novo não adianta. Pede um "oi" no comentário.
+      await db.from("ig_send_queue").update({ status: "erro", last_error: res.motivo ?? "a pessoa não recebe DM" }).eq("id", item.id);
+      await planoB(auto as Automacao, { userId: item.ig_user_id, username: item.username, commentId: item.comment_id, mediaId: item.media_id });
     } else {
       const tentativas = (item.tentativas ?? 0) + 1;
       await db.from("ig_send_queue").update({

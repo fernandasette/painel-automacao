@@ -10,7 +10,7 @@ import {
   contasTeste, contemPalavra, db, enviarMensagem, env, graph, iguais, minhaConta, motivoPt, palavras, perfil, semAcento,
 } from "../_shared/ig.ts";
 import {
-  acharPasso, Automacao, bloqueioAntiRepeticao, entregarAutomacao, enviarPasso, pegarFicha,
+  acharPasso, Automacao, bloqueioAntiRepeticao, entregarAutomacao, enviarPasso, pegarFicha, planoB,
   postServeNaArmada, registrar, registrarResultado, responderComentario, salvarLead,
 } from "../_shared/motor.ts";
 
@@ -142,7 +142,11 @@ async function tratarComentario(v: any) {
   // 7. DM PRIMEIRO. Só depois, se saiu ou está garantida na fila, responde no comentário.
   const res = await entregarAutomacao(auto, { userId, username, commentId, mediaId, keyword, origem: "comment" });
   if (res.status === "ok" || res.status === "throttled") await responderComentario(commentId, auto);
-  else await salvarLead(userId, { username, last_source: "comment", last_keyword: keyword }); // sem marcar: permite tentar de novo
+  else {
+    await salvarLead(userId, { username, last_source: "comment", last_keyword: keyword }); // sem marcar: permite tentar de novo
+    // a conta da pessoa não recebe DM: pede um "oi" no comentário e guarda a automação pra quando ela chamar
+    if (res.naoRecebe) await planoB(auto, { userId, username, commentId, mediaId });
+  }
 }
 
 /** Acha a automação certa (palavra + post). Se nenhuma, tenta as ARMADAS. */
@@ -356,6 +360,18 @@ export function pedidoExato(texto: string, palavra: string): boolean {
 async function gatilhoDireto(userId: string, texto: string, origem: "dm" | "story_reply", lead: any) {
   // A dona da conta está conversando à mão nas últimas 12h? Não atropela.
   if (lead?.manual_at && Date.now() - new Date(lead.manual_at).getTime() < 12 * 3600_000) return;
+
+  // Plano B: a DM não tinha chegado e a pessoa agora chamou no direct ("oi"). Manda o que ela pediu.
+  const pend = lead?.extra?.pendente;
+  if (pend?.automation_id) {
+    await salvarLead(userId, { extra: { ...(lead.extra ?? {}), pendente: null } });
+    const auto = new Date(pend.ate).getTime() > Date.now() ? await carregarAuto(pend.automation_id) : null;
+    if (auto?.active) {
+      await registrar({ ig_user_id: userId, automation_id: auto.id, canal: "dm", tipo: "gatilho", status: "ok", motivo: "chamou no direct depois do aviso no comentário" });
+      await entregarAutomacao(auto, { userId, keyword: "(plano B)", origem: "dm" });
+      return;
+    }
+  }
 
   const { data } = await db.from("ig_automations").select("*").eq("active", true).eq("trigger_type", origem);
   const auto = ((data ?? []) as Automacao[]).find((a) => palavras(a.keyword).some((k) => pedidoExato(texto, k)));

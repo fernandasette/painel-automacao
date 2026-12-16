@@ -968,7 +968,8 @@
             <textarea class="campo link" data-path="link_url" rows="3" placeholder="https://seusite.com/pagina">${esc(E.link_url)}</textarea>
             <div class="ajuda">Regra de ouro: o link vai NESSE campo, nunca no nome do botão. A pessoa vê só o nome bonito do botão.</div>
           </div>
-          <div class="aviso dica"><span class="ico">i</span><div><b>Dica:</b> o padrão que mais funciona é Mensagem 1 curta + botão ("Quero! 👉") e o link ou o arquivo só depois do toque (escolha "Continua a conversa"). O toque abre a janela de 24h e mostra pro Instagram que a pessoa quis a conversa.</div></div>`
+          <div class="aviso dica"><span class="ico">i</span><div><b>Dica:</b> o padrão que mais funciona é Mensagem 1 curta + botão ("Quero! 👉") e o link ou o arquivo só depois do toque (escolha "Continua a conversa"). O toque abre a janela de 24h e mostra pro Instagram que a pessoa quis a conversa.</div></div>
+          <div class="aviso dica"><span class="ico">i</span><div><b>Quer mandar vários produtos em carrossel?</b> Escolha "Continua a conversa" aqui em cima: na Mensagem 2 aparece o botão "🛍️ Mandar produtos em carrossel". O carrossel só pode ir depois do toque (regra do Instagram).</div></div>`
         : renderConstrutor()}
       ` : `<div class="aviso dica"><span class="ico">i</span><div>Sem botão, a pessoa recebe só o texto. Sem toque, a janela de 24h não abre (arquivo e próximas mensagens não podem ir).</div></div>`}
 

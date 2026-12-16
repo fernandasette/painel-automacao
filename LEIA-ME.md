@@ -216,6 +216,18 @@ Pra ver os logs das funções: Supabase > Edge Functions > (função) > Logs.
   resposta a comentário só vale por cerca de 7 dias; o banco devolve no máximo 1000 linhas por
   consulta (o painel usa contagens, não listas inteiras).
 
+## Política de Privacidade
+
+A página pública fica em `privacidade/index.html` e é publicada em
+`https://fernandasette.github.io/painel-automacao/privacidade/`.
+A seção de exclusão de dados tem a âncora `#exclusao-de-dados`.
+
+Para atualizar: edite o texto do arquivo, troque a data de "Última atualização" no topo e
+publique de novo (commit e push). Se passar a usar um fornecedor novo (ex: inteligência
+artificial ou envio de e-mail), inclua ele na seção 4 ANTES de começar a usar.
+A promessa de apagar contatos após 12 meses sem interação é cumprida pela faxina diária
+do `sql/04_agendamento.sql`.
+
 ## Repersonalizar o visual
 
 Toda a cor de destaque mora em `css/app.css`, na variável `--destaque` (logo no topo).

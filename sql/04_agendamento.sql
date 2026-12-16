@@ -55,6 +55,8 @@ select cron.schedule(
   delete from public.ig_deliveries  where ts < now() - interval '120 days';
   delete from public.ig_scheduled   where sent and created_at < now() - interval '30 days';
   delete from public.ig_send_queue  where status <> 'pendente' and created_at < now() - interval '30 days';
+  -- Política de Privacidade: contato sem interação há 12 meses é apagado
+  delete from public.ig_leads       where updated_at < now() - interval '12 months';
   $$
 );
 

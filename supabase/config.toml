@@ -1,0 +1,16 @@
+# Configuração das Edge Functions.
+# Estas três precisam ser PÚBLICAS (sem "Verify JWT"):
+#  - instagram-webhook: o Meta chama sem login (protegida pela assinatura APP_SECRET)
+#  - ig-scheduler e ig-token-refresh: o pg_cron chama (protegidas pelo SCHED_SECRET)
+# As outras (ig-insights, ig-media, ig-test-send) exigem login do painel.
+
+project_id = "automacao-instagram"
+
+[functions.instagram-webhook]
+verify_jwt = false
+
+[functions.ig-scheduler]
+verify_jwt = false
+
+[functions.ig-token-refresh]
+verify_jwt = false

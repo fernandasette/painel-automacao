@@ -1,0 +1,915 @@
+// =====================================================================
+// editor.js: o EDITOR VISUAL de automação ("o ManyChat").
+//  Bloco 1: o gatilho (palavras, posts, onde dispara, resposta pública...)
+//  Bloco 2: a resposta (Mensagem 1, botão, link ou conversa, arquivos...)
+//  + construtor de conversa (Mensagem 2, 3...) + prévia ao vivo no celular.
+//
+// Tudo o que a pessoa edita mora no objeto E (o rascunho). Ao salvar, E vira
+// o "flow" (formato da seção 7 do prompt), JUNTANDO com o que já existia no
+// banco, pra nunca apagar configuração avançada que o editor não mostra.
+// =====================================================================
+(function () {
+  "use strict";
+  const A = window.App;
+  const esc = A.esc;
+
+  const EMOJIS = ["🫶", "👀", "😍", "🥰", "😂", "😮", "🔥", "✨", "💌", "👉", "🙌", "💕"];
+  const URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>"']+)/i;
+  const chars = (s) => Array.from(s || "").length; // emoji conta como 1
+  const normUrl = (u) => {
+    u = (u || "").trim();
+    if (!u) return "";
+    return /^https?:\/\//i.test(u) ? u : "https://" + u.replace(/^\/+/, "");
+  };
+  const limpaUrl = (u) => u.replace(/[.,;:!?)\]]+$/, "");
+  const aplicaNome = (t, nome) =>
+    nome ? t.replace(/\{nome\}/gi, nome) : t.replace(/,?\s*\{nome\}/gi, "").replace(/\s+([!?.])/g, "$1");
+
+  let E = null;          // o rascunho em edição
+  let original = null;   // a linha como veio do banco (null = nova)
+  let sujo = false;      // tem alteração não salva?
+  let raiz = null;       // elemento .editor
+  let postsCache = null; // posts da conta (ig-media)
+  let nomesArq = {};     // id do arquivo -> { nome, tipo }
+  const linksIgnorados = new Set();
+
+  // ------------------------------------------------------------------
+  // Modelo
+  // ------------------------------------------------------------------
+  function novoRascunho() {
+    return {
+      id: null, nome: "Nova automação", active: true,
+      trigger_type: "comment", keywords: [], match_any: false, media_ids: [],
+      pending_next: false, pending_caption: "", pending_days: 3,
+      bio_mode: false,
+      // 3 variações: a mesma frase em todo comentário parece robô pro Instagram
+      public_replies: ["Te chamei no direct 💌", "Corre no direct que te mandei 👀", "Enviado! Olha seu direct ✨"],
+      message: "Oi, {nome}! Que bom que você quer 🥰 Toca no botão aqui embaixo que eu te mando agora 👇",
+      message_variants: [],
+      has_button: true,              // botão LIGADO por padrão
+      button_title: "Quero! 👉",
+      action: "conversa",            // "link" | "conversa"
+      link_url: "",
+      assets: [],
+      follow_gate: false,
+      follow_no_text: "Ainda não apareceu aqui, segue e toca de novo 👇",
+      link_step_text: "Prontinho, {nome}! Aqui está 👇",
+      repeat_on: false, repeat_message: "Já te mandei, tá aqui de novo 👇", repeat_title: "Acessar", repeat_url: "",
+      steps: [{ id: 2, message: "Aqui está, {nome}! 💌 Toca no botão pra acessar 👇", collect: "", collect_next: "",
+        buttons: [{ title: "Acessar 👉", kind: "link", url: "", next: null }] }],
+      _firstId: 1,
+      _flow: null,
+    };
+  }
+
+  /** Linha do banco -> rascunho do editor. */
+  function deLinha(a) {
+    const R = novoRascunho();
+    Object.assign(R, {
+      id: a.id, nome: a.nome || "", active: !!a.active, trigger_type: a.trigger_type || "comment",
+      keywords: (a.keyword || "").split(",").map((s) => s.trim()).filter(Boolean),
+      match_any: !!a.match_any, media_ids: a.media_ids || [], pending_next: !!a.pending_next,
+      pending_caption: a.pending_caption || "", bio_mode: !!a.bio_mode,
+    });
+    if (a.pending_since && a.pending_until) R.pending_days = Math.max(1, Math.round((new Date(a.pending_until) - new Date(a.pending_since)) / 864e5));
+    R.public_replies = [a.public_reply, ...(a.public_reply_variants || [])].filter((s) => s && s.trim());
+    if (!R.public_replies.length) R.public_replies = [""];
+
+    const flow = a.flow || {};
+    const steps = Array.isArray(flow.steps) ? flow.steps : [];
+    const meta = flow.editor || {};
+    const first = steps[0];
+    const b0 = first?.buttons?.[0];
+    R._firstId = first?.id ?? 1;
+    R.message = first?.message ?? "";
+    R.message_variants = first?.message_variants ?? [];
+    R.has_button = meta.has_button ?? !!b0;
+    R.button_title = meta.button_title ?? (b0 && !b0.check_follow ? b0.title : "Quero! 👉");
+    R.follow_gate = meta.follow_gate ?? !!b0?.check_follow;
+    R.assets = meta.assets ?? (a.asset_ids || []);
+    R.action = meta.mode ?? (b0?.url ? "link" : "conversa");
+    const linkAuto = steps.find((s) => s.auto && (s.buttons || []).some((b) => b.url));
+    R.link_url = meta.link_url ?? (b0?.url || linkAuto?.buttons.find((b) => b.url)?.url || "");
+    if (meta.follow_no_text) R.follow_no_text = meta.follow_no_text;
+    if (meta.link_step_text) R.link_step_text = meta.link_step_text;
+    R.repeat_on = !!(flow.repeat_message || "").trim();
+    if (R.repeat_on) R.repeat_message = flow.repeat_message;
+    R.repeat_url = flow.repeat_button?.url || "";
+    R.repeat_title = flow.repeat_button?.title || "Acessar";
+    R.steps = steps.slice(1).filter((s) => !s.auto).map((s) => ({
+      id: s.id, message: s.message || "",
+      collect: s.collect?.field || "", collect_next: s.collect?.next ?? "",
+      buttons: (s.buttons || []).map((b) => ({
+        title: b.title || "", url: b.url || "", next: b.next ?? null,
+        kind: b.url ? "link" : b.next !== undefined && b.next !== null && b.next !== "" ? "next" : "end",
+      })),
+    }));
+    R._flow = flow;
+    return R;
+  }
+
+  /** Rascunho -> flow (formato da seção 7). A Mensagem 1 é sempre o PRIMEIRO passo. */
+  function montarFlow(R) {
+    const url = normUrl(R.link_url);
+    const userSteps = R.steps.map((s) => ({
+      id: s.id, message: s.message, message_variants: [], assets: [],
+      buttons: s.buttons.map((b) =>
+        b.kind === "link" ? { title: b.title || "Acessar", url: normUrl(b.url) }
+        : b.kind === "next" && b.next !== null && b.next !== "" ? { title: b.title, next: b.next }
+        : { title: b.title }), // sem destino = encerra (não é enviado)
+      collect: s.collect ? { field: s.collect, next: s.collect_next === "" ? null : s.collect_next } : undefined,
+    }));
+    const first = { id: R._firstId, message: R.message, message_variants: R.message_variants.filter((t) => t.trim()), assets: [], buttons: [] };
+    const extras = []; // passos automáticos (o editor gera e esconde do construtor)
+
+    if (R.has_button) {
+      let destino = null;
+      if (R.action === "link") {
+        // Arquivo ou "pedir pra seguir": o link vai num passo DEPOIS do toque
+        if (R.follow_gate || R.assets.length) {
+          extras.push({ id: 901, auto: true, message: R.link_step_text, message_variants: [], assets: [...R.assets],
+            buttons: url ? [{ title: "Acessar 👉", url }] : [] });
+          destino = 901;
+        } else {
+          first.buttons = [{ title: R.button_title, url }];
+        }
+      } else {
+        destino = userSteps[0]?.id ?? null;
+        if (userSteps[0]) userSteps[0].assets = [...R.assets]; // arquivo vai depois do toque
+      }
+      if (destino !== null) {
+        if (R.follow_gate) {
+          extras.push({ id: 902, auto: true, message: R.follow_no_text, message_variants: [], assets: [],
+            buttons: [{ title: "Já segui ✅", check_follow: { yes: destino, no: 902 } }] });
+          first.buttons = [{ title: "Já segui ✅", check_follow: { yes: destino, no: 902, ja_segue: destino } }];
+        } else {
+          first.buttons = [{ title: R.button_title, next: destino }];
+        }
+      }
+    }
+
+    const repUrl = normUrl(R.repeat_url || R.link_url);
+    return {
+      steps: [first, ...userSteps, ...extras],
+      repeat_message: R.repeat_on && R.trigger_type === "comment" ? R.repeat_message : "",
+      repeat_button: R.repeat_on && repUrl ? { title: R.repeat_title || "Acessar", url: repUrl } : null,
+      editor: {
+        mode: R.action, has_button: R.has_button, button_title: R.button_title, link_url: url,
+        follow_gate: R.follow_gate, assets: R.assets, follow_no_text: R.follow_no_text, link_step_text: R.link_step_text,
+      },
+    };
+  }
+
+  /** Junta o flow novo com o que JÁ existia (preserva campos que o editor não mostra). */
+  function juntarFlow(antigo, novo) {
+    antigo = antigo || {};
+    const velhos = Object.fromEntries((antigo.steps || []).map((s) => [String(s.id), s]));
+    const steps = novo.steps.map((s, i) => {
+      const velho = i === 0 ? (antigo.steps || [])[0] || {} : velhos[String(s.id)] || {};
+      return { ...velho, ...s };
+    });
+    return { ...antigo, ...novo, steps };
+  }
+
+  function montarLinha(R, flow) {
+    const respostas = R.public_replies.map((s) => s.trim()).filter(Boolean);
+    const comentario = R.trigger_type === "comment";
+    const armar = comentario && R.pending_next;
+    let since = original?.pending_since || null;
+    if (armar && (!original?.pending_next || !since)) since = new Date().toISOString();
+    return {
+      nome: R.nome.trim() || "Automação sem nome",
+      keyword: R.keywords.join(", "),
+      match_any: comentario && R.match_any,
+      active: R.active,
+      media_ids: comentario && !armar ? R.media_ids : [],
+      public_reply: respostas[0] || "",
+      public_reply_variants: respostas.slice(1),
+      flow,
+      asset_ids: R.assets,
+      trigger_type: R.trigger_type,
+      bio_mode: comentario && R.bio_mode,
+      pending_next: armar,
+      pending_caption: armar ? R.pending_caption.trim() || null : null,
+      pending_since: armar ? since : null,
+      pending_until: armar ? new Date(new Date(since).getTime() + Math.max(1, Number(R.pending_days) || 3) * 864e5).toISOString() : null,
+      pending_expired_at: null,
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  /** Validação amigável. Devolve a lista de problemas (vazia = ok). */
+  function validar(R) {
+    const p = [];
+    if (R.trigger_type === "comment") {
+      if (!R.keywords.length && !R.match_any) p.push('Adicione pelo menos uma palavra que ativa, ou ligue "qualquer palavra ativa".');
+    } else if (!R.keywords.length) p.push("No direct e na resposta de story, a automação precisa de pelo menos uma palavra.");
+    if (R.trigger_type === "comment" && R.bio_mode) {
+      if (!R.public_replies.some((s) => s.trim())) p.push("No modo link na bio, escreva a resposta no comentário.");
+      return p;
+    }
+    if (!R.message.trim()) p.push("Escreva a sua mensagem (Mensagem 1).");
+    if (R.has_button) {
+      if (!R.follow_gate && !R.button_title.trim()) p.push("Dê um nome pro botão.");
+      if (chars(R.button_title) > 20) p.push("O texto do botão passa de 20 caracteres (o Instagram corta).");
+      if (R.action === "link" && !R.link_url.trim()) p.push("Cole o link que o botão abre.");
+      if (R.action === "conversa" && !R.steps.length) p.push("Monte a Mensagem 2 (o que chega depois do toque).");
+    }
+    if (R.assets.length && !R.has_button) p.push('Arquivo só pode ir depois de um toque: ligue o "Botão na mensagem".');
+    R.steps.forEach((s, i) => {
+      const n = i + 2;
+      if (!s.message.trim()) p.push(`A Mensagem ${n} está vazia.`);
+      s.buttons.forEach((b, j) => {
+        const nome = b.title || `botão ${j + 1}`;
+        if (b.kind !== "end" && !b.title.trim()) p.push(`Mensagem ${n}: dê nome ao botão ${j + 1}.`);
+        if (chars(b.title) > 20) p.push(`Mensagem ${n}: o botão "${nome}" passa de 20 caracteres.`);
+        if (b.kind === "link" && !b.url.trim()) p.push(`Mensagem ${n}: cole o link do botão "${nome}".`);
+        if (b.kind === "next" && (b.next === null || b.next === "")) p.push(`Mensagem ${n}: escolha pra qual mensagem o botão "${nome}" leva.`);
+      });
+    });
+    if (R.repeat_on && R.trigger_type === "comment" && !R.repeat_message.trim()) p.push('Escreva o recado do "Se comentar de novo" ou desligue essa opção.');
+    return p;
+  }
+
+  // ------------------------------------------------------------------
+  // Abrir / fechar
+  // ------------------------------------------------------------------
+  async function abrir(linha) {
+    if (raiz && !(await fechar())) return;
+    original = linha || null;
+    E = linha ? deLinha(linha) : novoRascunho();
+    sujo = false;
+    nomesArq = {};
+    raiz = document.createElement("div");
+    raiz.className = "editor";
+    raiz.innerHTML = `
+      <div class="editor-topo">
+        <button class="btn fantasma" data-act="voltar" title="Voltar">← Voltar</button>
+        <input class="nome" data-path="nome" value="${esc(E.nome)}" aria-label="Nome da automação" maxlength="80">
+        <label class="interruptor" title="Ligar ou desligar"><input type="checkbox" data-path="active" ${E.active ? "checked" : ""}><span class="trilho"></span><span class="txt"><b style="font-weight:500">Ligada</b></span></label>
+        <span class="espaco"></span>
+        <button class="btn" data-act="teste">Mandar teste</button>
+        <button class="btn primario" data-act="salvar">Salvar</button>
+      </div>
+      <div class="editor-corpo">
+        <div class="editor-form" id="ed-form"></div>
+        <aside class="editor-previa" id="ed-previa"></aside>
+      </div>`;
+    document.body.appendChild(raiz);
+    document.body.style.overflow = "hidden";
+    ligarEventos();
+    renderForm();
+    renderPrevia();
+    const arq = await A.nomesDosArquivos(E.assets);
+    arq.forEach((a) => (nomesArq[a.id] = a));
+    if (arq.length) { renderForm(); renderPrevia(); }
+  }
+
+  /** Fecha o editor. Se tiver algo não salvo, pergunta antes. Resolve true se fechou. */
+  async function fechar(forcar) {
+    if (!raiz) return true;
+    if (sujo && !forcar) {
+      const ok = await A.confirmar("Sair sem salvar?", "Você tem alterações que ainda não foram salvas. Se sair agora, elas se perdem.", { sim: "Sair sem salvar", nao: "Continuar editando", perigo: true });
+      if (!ok) return false;
+    }
+    raiz.remove();
+    raiz = null;
+    E = null;
+    sujo = false;
+    document.body.style.overflow = "";
+    return true;
+  }
+
+  window.addEventListener("beforeunload", (e) => {
+    if (raiz && sujo) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  const marcarSujo = () => { sujo = true; };
+
+  // ------------------------------------------------------------------
+  // Caminhos (data-path="steps.0.buttons.1.title") -> lê/escreve no E
+  // ------------------------------------------------------------------
+  function setPath(path, valor) {
+    const partes = path.split(".");
+    let o = E;
+    for (let i = 0; i < partes.length - 1; i++) o = o[partes[i]];
+    o[partes[partes.length - 1]] = valor;
+  }
+  function getPath(path) {
+    return path.split(".").reduce((o, k) => (o == null ? o : o[k]), E);
+  }
+
+  // ------------------------------------------------------------------
+  // Eventos (delegação: um ouvinte só pra tudo)
+  // ------------------------------------------------------------------
+  function ligarEventos() {
+    raiz.addEventListener("input", (e) => {
+      const t = e.target;
+      const path = t.dataset.path;
+      if (!path) return;
+      let v = t.type === "checkbox" ? t.checked : t.type === "number" ? Number(t.value) : t.value;
+      setPath(path, v);
+      marcarSujo();
+
+      // Título de botão com link colado: se o botão já é de link, move o link pro campo certo
+      if (/\.title$|^button_title$/.test(path) && URL_RE.test(v)) moverLinkDoTitulo(path);
+
+      const cont = raiz.querySelector(`[data-contador="${path}"]`);
+      if (cont) {
+        const n = chars(getPath(path));
+        cont.textContent = `${n}/20`;
+        cont.classList.toggle("estourou", n > 20);
+      }
+      if (t.dataset.render) renderForm();
+      renderPrevia();
+    });
+
+    // Link colado no texto: avisa ao sair do campo
+    raiz.addEventListener("focusout", (e) => {
+      const t = e.target;
+      if (t.dataset && t.dataset.checalink !== undefined) checarLinkNoTexto(t.dataset.path);
+    });
+
+    // Tags: Enter ou vírgula adiciona; Backspace no vazio remove a última
+    raiz.addEventListener("keydown", (e) => {
+      if (e.target.id !== "tag-input") return;
+      const inp = e.target;
+      if ((e.key === "Enter" || e.key === ",") && inp.value.trim()) {
+        e.preventDefault();
+        adicionarTags(inp.value);
+        inp.value = "";
+      } else if (e.key === "Backspace" && !inp.value && E.keywords.length) {
+        E.keywords.pop();
+        marcarSujo(); renderForm(); renderPrevia();
+        raiz.querySelector("#tag-input")?.focus();
+      }
+    });
+    raiz.addEventListener("focusout", (e) => {
+      if (e.target.id === "tag-input" && e.target.value.trim()) {
+        const v = e.target.value;
+        e.target.value = "";
+        // espera o clique (ex: em "Salvar") acontecer antes de redesenhar
+        setTimeout(() => { if (raiz) adicionarTags(v, false); }, 150);
+      }
+    });
+
+    raiz.addEventListener("click", async (e) => {
+      const emo = e.target.closest("[data-emoji]");
+      if (emo) return inserirNoCursor(emo.dataset.alvo, emo.dataset.emoji);
+      const b = e.target.closest("[data-act]");
+      if (!b) return;
+      const act = b.dataset.act;
+      const i = b.dataset.i !== undefined ? Number(b.dataset.i) : null;
+      const j = b.dataset.j !== undefined ? Number(b.dataset.j) : null;
+      const acoes = {
+        voltar: () => fechar().then((ok) => ok && A.recarregarLista()),
+        salvar: salvar,
+        teste: mandarTeste,
+        set: () => { setPath(b.dataset.path, b.dataset.val); },
+        "tag-del": () => { E.keywords.splice(i, 1); },
+        "lista-add": () => { getPath(b.dataset.path).push(""); },
+        "lista-del": () => { getPath(b.dataset.path).splice(i, 1); },
+        "post": () => {
+          const id = b.dataset.id;
+          E.media_ids = E.media_ids.includes(id) ? E.media_ids.filter((x) => x !== id) : [...E.media_ids, id];
+        },
+        "posts-carregar": () => carregarPosts(true),
+        "passo-add": () => { novoPasso(); },
+        "passo-del": () => apagarPasso(i),
+        "botao-add": () => { E.steps[i].buttons.push({ title: "", kind: "end", url: "", next: null }); },
+        "botao-del": () => { E.steps[i].buttons.splice(j, 1); },
+        "arquivos": escolherArquivos,
+        "arquivo-del": () => { E.assets = E.assets.filter((x) => x !== b.dataset.id); },
+      };
+      if (!acoes[act]) return;
+      const r = acoes[act]();
+      if (r && r.then) await r;
+      if (!["voltar", "salvar", "teste", "arquivos"].includes(act)) { marcarSujo(); renderForm(); renderPrevia(); }
+    });
+
+    // Selects (destino do botão, tipo do botão, coleta de dado)
+    raiz.addEventListener("change", (e) => {
+      const t = e.target;
+      if (t.dataset.kind !== undefined) {
+        const [i, j] = t.dataset.kind.split(".").map(Number);
+        mudarTipoBotao(i, j, t.value);
+      } else if (t.dataset.next !== undefined) {
+        const [i, j] = t.dataset.next.split(".").map(Number);
+        if (t.value === "__nova") {
+          const nova = novoPasso();
+          E.steps[i].buttons[j].next = nova.id;
+        } else {
+          E.steps[i].buttons[j].next = t.value === "" ? null : Number(t.value);
+        }
+      } else if (t.dataset.collect !== undefined) {
+        E.steps[Number(t.dataset.collect)].collect = t.value;
+      } else if (t.dataset.collectnext !== undefined) {
+        E.steps[Number(t.dataset.collectnext)].collect_next = t.value === "" ? "" : Number(t.value);
+      } else return;
+      marcarSujo(); renderForm(); renderPrevia();
+    });
+
+    raiz.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !document.querySelector(".sobreposicao")) {
+        fechar().then((ok) => ok && A.recarregarLista());
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); salvar(); }
+    });
+  }
+
+  function adicionarTags(texto, focar = true) {
+    const novas = texto.split(",").map((s) => s.trim()).filter(Boolean);
+    for (const n of novas) if (!E.keywords.some((k) => k.toLowerCase() === n.toLowerCase())) E.keywords.push(n);
+    marcarSujo(); renderForm(); renderPrevia();
+    if (focar) raiz.querySelector("#tag-input")?.focus();
+  }
+
+  function proximoId() {
+    const ids = [E._firstId, ...E.steps.map((s) => s.id)].map(Number).filter((n) => n < 900);
+    return Math.max(1, ...ids) + 1;
+  }
+  function novoPasso() {
+    const p = { id: proximoId(), message: "", collect: "", collect_next: "", buttons: [] };
+    E.steps.push(p);
+    return p;
+  }
+  async function apagarPasso(i) {
+    const p = E.steps[i];
+    if (p.message.trim() && !(await A.confirmar("Apagar mensagem?", `A Mensagem ${i + 2} e os botões dela serão apagados.`, { sim: "Apagar", perigo: true }))) return;
+    E.steps.splice(i, 1);
+    // botões que apontavam pra ela viram "encerrar"
+    for (const s of E.steps) {
+      for (const b of s.buttons) if (b.kind === "next" && String(b.next) === String(p.id)) { b.next = null; }
+      if (String(s.collect_next) === String(p.id)) s.collect_next = "";
+    }
+  }
+
+  /** Troca o tipo do botão. "Link" vale NA HORA, mesmo com a URL vazia. */
+  function mudarTipoBotao(i, j, tipo) {
+    const b = E.steps[i].buttons[j];
+    b.kind = tipo; // a escolha mora num estado próprio: não reverte pra "encerrar" se a URL estiver vazia
+    if (tipo === "link") {
+      const m = (b.title || "").match(URL_RE);
+      if (m) { b.url = limpaUrl(m[1]); b.title = "Acessar"; A.toast('Movi o link pro campo certo e o botão ficou "Acessar".'); }
+    }
+    if (tipo !== "next") b.next = null;
+  }
+
+  /** Link colado no NOME do botão: move pro campo do link. */
+  function moverLinkDoTitulo(path) {
+    if (path === "button_title") {
+      const m = E.button_title.match(URL_RE);
+      if (!m) return;
+      if (!E.link_url) E.link_url = limpaUrl(m[1]);
+      E.button_title = "Acessar";
+      if (E.action !== "link" && !E.steps.length) E.action = "link";
+      A.toast('O link vai no campo do link, não no nome do botão. Já movi pra você.');
+      renderForm();
+      return;
+    }
+    const [, i, , j] = path.split(".");
+    const b = E.steps[Number(i)].buttons[Number(j)];
+    if (b.kind !== "link") return; // ainda não escolheu "abrir um link": move quando escolher
+    const m = b.title.match(URL_RE);
+    if (!m) return;
+    b.url = b.url || limpaUrl(m[1]);
+    b.title = "Acessar";
+    A.toast('O link vai no campo do link, não no nome do botão. Já movi pra você.');
+    renderForm();
+  }
+
+  /** Link solto no texto da mensagem: oferece virar botão. */
+  async function checarLinkNoTexto(path) {
+    const texto = getPath(path) || "";
+    const m = texto.match(URL_RE);
+    if (!m) return;
+    const url = limpaUrl(m[1]);
+    if (linksIgnorados.has(url)) return;
+    const ok = await A.confirmar("Link no texto?", "Link no texto chega como texto azul feio e às vezes nem abre. Quer virar botão?", { sim: "Virar botão", nao: "Deixar assim" });
+    if (!ok) { linksIgnorados.add(url); return; }
+    setPath(path, texto.replace(url, "").replace(/[ \t]{2,}/g, " ").trim());
+
+    if (path === "repeat_message") {
+      E.repeat_url = E.repeat_url || url;
+    } else if (path.startsWith("steps.")) {
+      const s = E.steps[Number(path.split(".")[1])];
+      if (s.buttons.length < 3) s.buttons.push({ title: "Acessar", kind: "link", url, next: null });
+      else A.toast("Essa mensagem já tem 3 botões (o máximo).");
+    } else {
+      // Mensagem 1 (ou variação dela)
+      E.has_button = true;
+      if (E.action === "conversa" && E.steps.length) {
+        const s = E.steps[0];
+        if (s.buttons.length < 3) s.buttons.push({ title: "Acessar", kind: "link", url, next: null });
+        A.toast("Coloquei o link num botão da Mensagem 2 (depois do toque).");
+      } else {
+        E.action = "link";
+        E.link_url = E.link_url || url;
+        if (!E.button_title.trim()) E.button_title = "Acessar";
+      }
+    }
+    marcarSujo(); renderForm(); renderPrevia();
+  }
+
+  function inserirNoCursor(path, texto) {
+    const el = raiz.querySelector(`[data-path="${path}"]`);
+    if (!el) return;
+    const ini = el.selectionStart ?? el.value.length, fim = el.selectionEnd ?? el.value.length;
+    el.value = el.value.slice(0, ini) + texto + el.value.slice(fim);
+    el.focus();
+    el.selectionStart = el.selectionEnd = ini + texto.length;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  // ------------------------------------------------------------------
+  // Posts e arquivos
+  // ------------------------------------------------------------------
+  async function carregarPosts(forcar) {
+    if (postsCache && !forcar) return;
+    if (!A.sb) { postsCache = { erro: "local" }; renderForm(); return; }
+    postsCache = { carregando: true };
+    renderForm();
+    const r = await A.chamarFuncao("ig-media");
+    postsCache = r && r.conectado ? { posts: r.posts || [] } : { erro: r?.erro || "Não deu pra ler os posts." };
+    if (raiz) renderForm();
+  }
+
+  async function escolherArquivos() {
+    const r = await A.abrirBiblioteca(E.assets);
+    if (!r) return;
+    E.assets = r.ids;
+    r.itens.forEach((a) => (nomesArq[a.id] = a));
+    marcarSujo(); renderForm(); renderPrevia();
+  }
+
+  // ------------------------------------------------------------------
+  // Salvar e testar
+  // ------------------------------------------------------------------
+  async function salvar() {
+    const problemas = validar(E);
+    if (problemas.length) {
+      await A.alerta("Falta pouco", `<ul style="padding-left:18px;margin:0">${problemas.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`);
+      return;
+    }
+    if (!A.sb) {
+      await A.alerta("Ainda não dá pra salvar", A.MODO_LOCAL
+        ? "Você está no modo de teste local: o editor e a prévia funcionam, mas nada é gravado. Pra salvar de verdade, configure o Supabase e coloque o painel no ar (veja o LEIA-ME)."
+        : "O Supabase ainda não está configurado. Preencha o js/config.js (veja o LEIA-ME).");
+      return;
+    }
+    const btn = raiz.querySelector('[data-act="salvar"]');
+    btn.disabled = true; btn.textContent = "Salvando...";
+    try {
+      // Lê o flow ATUAL do banco pra juntar (nunca apaga o que o editor não mostra)
+      let flowAntigo = E._flow;
+      if (E.id) {
+        const { data } = await A.sb.from("ig_automations").select("flow").eq("id", E.id).maybeSingle();
+        if (data) flowAntigo = data.flow;
+      }
+      const flow = juntarFlow(flowAntigo, montarFlow(E));
+      const linha = montarLinha(E, flow);
+      const q = E.id
+        ? A.sb.from("ig_automations").update(linha).eq("id", E.id).select().single()
+        : A.sb.from("ig_automations").insert(linha).select().single();
+      const { data, error } = await q;
+      if (error) throw error;
+      original = data;
+      E.id = data.id;
+      E._flow = data.flow;
+      sujo = false;
+      A.toast("Automação salva ✓");
+    } catch (e) {
+      A.alerta("Não deu pra salvar", esc(e.message || String(e)));
+    } finally {
+      if (raiz) { btn.disabled = false; btn.textContent = "Salvar"; }
+    }
+  }
+
+  async function mandarTeste() {
+    if (!A.sb) {
+      return A.alerta("Mandar teste", "O teste manda a Mensagem 1 de verdade pra sua conta de teste, então só funciona com o Supabase e o Instagram ligados (veja o LEIA-ME).");
+    }
+    if (!E.id || sujo) return A.alerta("Salve antes", "Salve a automação antes de mandar o teste: o teste usa a versão salva.");
+    const ok = await A.confirmar("Mandar teste", "Vou mandar a Mensagem 1 pra conta de teste (o primeiro id de TEST_IG_ACCOUNTS). Só funciona se essa conta mandou algo no seu direct nas últimas 24h.", { sim: "Mandar agora" });
+    if (!ok) return;
+    const r = await A.chamarFuncao("ig-test-send", { automation_id: E.id });
+    if (r.ok) A.toast("Teste enviado ✓ Confira o direct da conta de teste.");
+    else A.alerta("O teste não saiu", esc(r.erro || "erro desconhecido"));
+  }
+
+  // ------------------------------------------------------------------
+  // RENDER: formulário
+  // ------------------------------------------------------------------
+  const interruptor = (path, titulo, desc, { render = true, checked } = {}) => `
+    <label class="interruptor"><input type="checkbox" data-path="${path}" ${render ? 'data-render="1"' : ""} ${(checked ?? getPath(path)) ? "checked" : ""}>
+      <span class="trilho"></span><span class="txt"><b>${titulo}</b>${desc ? `<span>${desc}</span>` : ""}</span></label>`;
+
+  const barraEmojis = (alvo) => `
+    <div class="emojis">${EMOJIS.map((x) => `<button type="button" data-emoji="${x}" data-alvo="${alvo}" title="Inserir ${x}">${x}</button>`).join("")}
+      <button type="button" class="inserir-nome" data-emoji="{nome}" data-alvo="${alvo}" title="Troca pelo primeiro nome de quem recebe">Inserir nome</button></div>`;
+
+  const contador = (path) => {
+    const n = chars(getPath(path));
+    return `<span class="contador ${n > 20 ? "estourou" : ""}" data-contador="${path}">${n}/20</span>`;
+  };
+
+  function renderForm() {
+    const form = raiz && raiz.querySelector("#ed-form");
+    if (!form) return;
+    const scroll = form.scrollTop;
+    const ativo = document.activeElement;
+    const focoPath = ativo && ativo.dataset ? ativo.dataset.path : null;
+    const focoPos = ativo && "selectionStart" in ativo ? ativo.selectionStart : null;
+    const comentario = E.trigger_type === "comment";
+
+    form.innerHTML = `
+      ${A.MODO_LOCAL ? `<div class="bloco"><div class="faixa-local" style="margin:0">Modo de teste local: monte à vontade e veja a prévia. Salvar de verdade só depois de configurar o Supabase.</div></div>` : ""}
+
+      <section class="bloco cartao">
+        <div class="bloco-titulo"><span class="num">1</span><div><h2>O gatilho</h2><p class="sub">O que faz a DM disparar.</p></div></div>
+
+        <div class="grupo"><span class="rotulo">Onde dispara</span>
+          <div class="segmentos">
+            ${[["comment", "Comentário em post"], ["story_reply", "Resposta de story"], ["dm", "Mensagem no direct"]].map(([v, t]) =>
+              `<button type="button" class="${E.trigger_type === v ? "ativo" : ""}" data-act="set" data-path="trigger_type" data-val="${v}">${t}</button>`).join("")}
+          </div>
+        </div>
+
+        <div class="grupo"><label for="tag-input">Palavras que ativam</label>
+          <div class="tags ${comentario && E.match_any ? "desligado" : ""}" onclick="this.querySelector('input').focus()">
+            ${E.keywords.map((k, i) => `<span class="tag">${esc(k)}<button type="button" data-act="tag-del" data-i="${i}" aria-label="Remover ${esc(k)}">×</button></span>`).join("")}
+            <input id="tag-input" placeholder="${E.keywords.length ? "" : "Digite uma palavra e aperte Enter"}">
+          </div>
+          <div class="ajuda">${comentario
+            ? 'Não diferencia acento nem maiúscula: "Eu quero" = "eu quero", "edição" = "edicao".'
+            : 'Aqui a regra é mais rígida: só dispara quando a pessoa PEDE a palavra (ex: "aula", "quero a aula", "me manda a aula pfv"). Conversa como "amei a aula de ontem" não dispara: fica pra você responder.'}</div>
+        </div>
+
+        ${comentario ? `
+          <div class="grupo">${interruptor("match_any", "Qualquer palavra ativa", "Qualquer comentário no post dispara, ignorando as palavras.")}</div>
+
+          <div class="grupo">${interruptor("pending_next", "Esperar o próximo post", "Deixa tudo pronto antes de postar: a automação gruda sozinha no primeiro post NOVO.")}
+            ${E.pending_next ? `
+              <div class="grade c2" style="margin-top:10px">
+                <div><label class="pequeno">Palavra que a legenda precisa ter (opcional)</label><input class="campo" data-path="pending_caption" value="${esc(E.pending_caption)}" placeholder="ex: aula"></div>
+                <div><label class="pequeno">Validade (dias)</label><input class="campo" type="number" min="1" max="30" data-path="pending_days" value="${E.pending_days}"></div>
+              </div>
+              <div class="ajuda">Armada e sem post grudado nunca vale pra posts antigos.</div>` : ""}
+          </div>
+
+          ${!E.pending_next ? `
+          <div class="grupo"><span class="rotulo">Em quais posts</span>${renderPosts()}</div>` : ""}
+
+          <div class="grupo">${interruptor("bio_mode", "Modo link na bio", 'Só responde no comentário (ex: "o link tá na bio 💛"), sem mandar DM. Zero risco de bloqueio de DM.')}</div>
+
+          <div class="grupo"><label>Resposta no comentário</label>
+            ${E.public_replies.map((r, i) => `
+              <div class="linha" style="margin-bottom:6px">
+                <input class="campo" data-path="public_replies.${i}" value="${esc(r)}" placeholder="${E.bio_mode ? "o link tá na bio 💛" : "te chamei no direct 💌"}">
+                ${E.public_replies.length > 1 ? `<button type="button" class="btn fantasma pequeno" data-act="lista-del" data-path="public_replies" data-i="${i}" title="Remover">×</button>` : ""}
+              </div>`).join("")}
+            <button type="button" class="btn pequeno" data-act="lista-add" data-path="public_replies">+ Adicionar variação</button>
+            <div class="ajuda">O sistema alterna entre as variações. Use pelo menos 3: a mesma frase repetida em todo comentário parece robô pro Instagram. ${E.bio_mode ? "" : "Só responde aqui depois que a DM saiu (ou ficou garantida na fila)."}</div>
+          </div>` : ""}
+      </section>
+
+      <section class="bloco cartao">
+        <div class="bloco-titulo"><span class="num">2</span><div><h2>A resposta</h2><p class="sub">O que a pessoa recebe na DM.</p></div></div>
+        ${comentario && E.bio_mode ? `<div class="aviso info"><span class="ico">i</span><div>No modo link na bio ninguém recebe DM: só a resposta no comentário (acima). Desligue o modo pra montar a conversa.</div></div>` : renderResposta()}
+      </section>`;
+
+    form.scrollTop = scroll;
+    if (focoPath) {
+      const novo = form.querySelector(`[data-path="${CSS.escape(focoPath)}"]`) || raiz.querySelector(`[data-path="${CSS.escape(focoPath)}"]`);
+      if (novo && novo !== document.activeElement) {
+        novo.focus();
+        if (focoPos !== null && "setSelectionRange" in novo && novo.type !== "checkbox" && novo.type !== "number") { try { novo.setSelectionRange(focoPos, focoPos); } catch { /* ok */ } }
+      }
+    } else if (ativo && ativo.id === "tag-input") {
+      form.querySelector("#tag-input")?.focus();
+    }
+    if (comentario && !E.pending_next && !postsCache) carregarPosts();
+  }
+
+  function renderPosts() {
+    if (!postsCache || postsCache.carregando) return `<p class="pequeno">Carregando posts...</p>`;
+    if (postsCache.erro) {
+      return `<div class="aviso dica"><span class="ico">i</span><div>${postsCache.erro === "local"
+        ? "Conecte seu Instagram pra escolher os posts. Sem escolher nada, a automação vale pra todos os posts."
+        : "Não deu pra listar os posts agora (" + esc(postsCache.erro) + "). Sem escolher nada, vale pra todos."}
+        ${postsCache.erro !== "local" ? ' <button type="button" class="btn pequeno" data-act="posts-carregar">Tentar de novo</button>' : ""}</div></div>`;
+    }
+    if (!postsCache.posts.length) return `<p class="pequeno">Nenhum post encontrado. Vazio = vale pra todos os posts.</p>`;
+    return `
+      <div class="posts">${postsCache.posts.map((p) => `
+        <button type="button" class="post ${E.media_ids.includes(p.id) ? "ativo" : ""}" data-act="post" data-id="${esc(p.id)}" title="${esc(p.legenda)}">
+          ${p.miniatura ? `<img src="${esc(p.miniatura)}" alt="" loading="lazy">` : ""}<span class="tipo">${esc(p.tipo)}</span></button>`).join("")}
+      </div>
+      <div class="ajuda">${E.media_ids.length ? `${E.media_ids.length} post(s) escolhido(s).` : "Nenhum escolhido = vale pra todos os posts."}</div>`;
+  }
+
+  function renderResposta() {
+    const comentario = E.trigger_type === "comment";
+    return `
+      <div class="grupo"><label>Sua mensagem <span class="pequeno">(Mensagem 1)</span></label>
+        <textarea class="campo" data-path="message" data-checalink rows="4" placeholder="Oi, {nome}! Toca no botão que eu te mando 👇">${esc(E.message)}</textarea>
+        ${barraEmojis("message")}
+        <div class="ajuda">Escreva {nome} e o sistema troca pelo primeiro nome de quem recebe. Sem nome, some sozinho ("Prontinho, {nome}!" vira "Prontinho!").</div>
+      </div>
+
+      <div class="grupo"><span class="rotulo">Variações da mensagem (opcional)</span>
+        ${E.message_variants.map((v, i) => `
+          <div class="linha" style="margin-bottom:6px;align-items:flex-start">
+            <textarea class="campo" rows="2" data-path="message_variants.${i}" data-checalink placeholder="Outra versão da Mensagem 1">${esc(v)}</textarea>
+            <button type="button" class="btn fantasma pequeno" data-act="lista-del" data-path="message_variants" data-i="${i}" title="Remover">×</button>
+          </div>`).join("")}
+        <button type="button" class="btn pequeno" data-act="lista-add" data-path="message_variants">+ Adicionar variação</button>
+        <div class="ajuda">Uma versão é sorteada a cada envio.</div>
+      </div>
+
+      <div class="grupo">${interruptor("has_button", "Botão na mensagem", "O botão fica colado no balão da mensagem.")}</div>
+
+      ${E.has_button ? `
+        <div class="grupo"><label>Texto do botão ${contador("button_title")}</label>
+          <input class="campo" data-path="button_title" value="${esc(E.button_title)}" placeholder="Quero! 👉" ${E.follow_gate ? "disabled" : ""}>
+          <div class="ajuda">${E.follow_gate ? 'Com "pedir pra seguir" ligado, o botão da Mensagem 1 vira "Já segui ✅".' : "Até 20 caracteres (o Instagram corta o resto). Nunca cole link aqui."}</div>
+        </div>
+
+        <div class="grupo"><span class="rotulo">O que o botão faz quando ela toca</span>
+          <div class="escolhas">
+            <button type="button" class="escolha ${E.action === "link" ? "ativo" : ""}" data-act="set" data-path="action" data-val="link"><b>🔗 Um link</b><span>Ao tocar, a pessoa vai pra um site.</span></button>
+            <button type="button" class="escolha ${E.action === "conversa" ? "ativo" : ""}" data-act="set" data-path="action" data-val="conversa"><b>💬 Continua a conversa</b><span>Ao tocar, chega a próxima mensagem.</span></button>
+          </div>
+        </div>
+
+        ${E.action === "link" ? `
+          <div class="grupo"><label>Link completo</label>
+            <textarea class="campo link" data-path="link_url" rows="3" placeholder="https://seusite.com/pagina">${esc(E.link_url)}</textarea>
+            <div class="ajuda">Regra de ouro: o link vai NESSE campo, nunca no nome do botão. A pessoa vê só o nome bonito do botão.</div>
+          </div>
+          <div class="aviso dica"><span class="ico">i</span><div><b>Dica:</b> o padrão que mais funciona é Mensagem 1 curta + botão ("Quero! 👉") e o link ou o arquivo só depois do toque (escolha "Continua a conversa"). O toque abre a janela de 24h e mostra pro Instagram que a pessoa quis a conversa.</div></div>`
+        : renderConstrutor()}
+      ` : `<div class="aviso dica"><span class="ico">i</span><div>Sem botão, a pessoa recebe só o texto. Sem toque, a janela de 24h não abre (arquivo e próximas mensagens não podem ir).</div></div>`}
+
+      <div class="grupo" style="margin-top:18px"><span class="rotulo">Anexar um arquivo (opcional)</span>
+        ${E.assets.map((id) => `<span class="chip" style="display:inline-flex;gap:4px;align-items:center;margin:0 6px 6px 0">📎 ${esc(nomesArq[id]?.nome || "arquivo")}
+          <button type="button" class="btn fantasma pequeno" style="height:20px;padding:0 4px" data-act="arquivo-del" data-id="${esc(id)}" title="Remover">×</button></span>`).join("")}
+        <div><button type="button" class="btn pequeno" data-act="arquivos">Escolher da biblioteca</button></div>
+        <div class="ajuda">PDF, áudio, foto ou vídeo. Regra do Instagram: arquivo só vai DEPOIS do toque no botão (nunca na primeira resposta ao comentário). O sistema já cuida disso.</div>
+      </div>
+
+      <div class="grupo">${interruptor("follow_gate", "Pedir pra seguir antes do link", 'A Mensagem 1 vai com o botão "Já segui ✅". No toque, o sistema confere se a pessoa segue de verdade.')}
+        ${E.follow_gate ? `
+          <div style="margin-top:10px">
+            <label class="pequeno">Se ainda não segue, a resposta é:</label>
+            <textarea class="campo" rows="2" data-path="follow_no_text">${esc(E.follow_no_text)}</textarea>
+            ${E.action === "link" ? `<label class="pequeno" style="display:block;margin-top:8px">Se segue, chega o link com o texto:</label>
+            <textarea class="campo" rows="2" data-path="link_step_text">${esc(E.link_step_text)}</textarea>` : ""}
+            <div class="ajuda">Só o toque confere (texto solto nunca reenvia nada). No máximo 5 toques por pessoa. Se o Instagram não responder, o link é liberado (ninguém fica travado por erro do sistema). Quem já seguia quando comentou vai direto pro link.</div>
+          </div>` : ""}
+      </div>
+
+      ${comentario ? `
+      <div class="grupo">${interruptor("repeat_on", "Se comentar de novo", "Recado curto pra quem JÁ recebeu o link e comentou outra vez, em vez de repetir a conversa.")}
+        ${E.repeat_on ? `
+          <div style="margin-top:10px">
+            <textarea class="campo" rows="2" data-path="repeat_message" data-checalink>${esc(E.repeat_message)}</textarea>
+            <div class="grade c2" style="margin-top:8px">
+              <div><label class="pequeno">Texto do botão ${contador("repeat_title")}</label><input class="campo" data-path="repeat_title" value="${esc(E.repeat_title)}"></div>
+              <div><label class="pequeno">Link do botão</label><input class="campo" data-path="repeat_url" value="${esc(E.repeat_url)}" placeholder="${esc(E.link_url || "https://...")}"></div>
+            </div>
+            <div class="ajuda">Vazio = usa o mesmo link da automação.</div>
+          </div>` : ""}
+      </div>` : ""}`;
+  }
+
+  /** O construtor de sequência (mini-chat). */
+  function renderConstrutor() {
+    const opcoesDestino = (atualId, selecionado) => {
+      const outras = E.steps.map((s, k) => ({ id: s.id, nome: `Mensagem ${k + 2}` })).filter((o) => String(o.id) !== String(atualId));
+      return `<option value="" ${selecionado == null || selecionado === "" ? "selected" : ""}>Escolha a mensagem...</option>` +
+        outras.map((o) => `<option value="${o.id}" ${String(o.id) === String(selecionado) ? "selected" : ""}>${o.nome}</option>`).join("") +
+        `<option value="__nova">+ Nova mensagem</option>`;
+    };
+
+    const ref = `
+      <div class="passo referencia">
+        <div class="passo-topo"><span class="rotulo">Mensagem 1 (referência)</span><span class="pequeno">Edite lá em cima</span></div>
+        <div style="white-space:pre-wrap">${esc(E.message) || '<span class="muted">(vazia)</span>'}</div>
+        <div class="chips"><span class="chip">Botão: ${esc(E.follow_gate ? "Já segui ✅" : E.button_title || "(sem nome)")}</span>
+          <span class="chip">${E.steps.length ? "leva pra Mensagem 2" : "falta a Mensagem 2"}</span></div>
+      </div>`;
+
+    const passos = E.steps.map((s, i) => `
+      <div class="passo">
+        <div class="passo-topo"><span class="rotulo">Mensagem ${i + 2}</span>
+          <button type="button" class="btn fantasma pequeno perigo" data-act="passo-del" data-i="${i}">Apagar</button></div>
+        <textarea class="campo" rows="3" data-path="steps.${i}.message" data-checalink placeholder="O que chega depois do toque">${esc(s.message)}</textarea>
+        ${barraEmojis(`steps.${i}.message`)}
+
+        ${s.buttons.map((b, j) => `
+          <div class="botao-edit">
+            <div class="linha">
+              <input class="campo" data-path="steps.${i}.buttons.${j}.title" value="${esc(b.title)}" placeholder="Nome do botão">
+              <select class="campo" data-kind="${i}.${j}" aria-label="Destino do botão">
+                <option value="next" ${b.kind === "next" ? "selected" : ""}>Ir pra outra mensagem</option>
+                <option value="link" ${b.kind === "link" ? "selected" : ""}>Abrir um link</option>
+                <option value="end" ${b.kind === "end" ? "selected" : ""}>Encerrar</option>
+              </select>
+              <button type="button" class="btn fantasma pequeno" data-act="botao-del" data-i="${i}" data-j="${j}" title="Remover botão">×</button>
+            </div>
+            <div>${contador(`steps.${i}.buttons.${j}.title`)}</div>
+            ${b.kind === "next" ? `<select class="campo" data-next="${i}.${j}">${opcoesDestino(s.id, b.next)}</select>` : ""}
+            ${b.kind === "link" ? `<textarea class="campo link" rows="2" data-path="steps.${i}.buttons.${j}.url" placeholder="Cole o link completo: https://...">${esc(b.url)}</textarea>` : ""}
+            ${b.kind === "end" ? `<div class="fim-conversa">Fim da conversa: esse botão não aparece pra pessoa. A conversa acaba aqui.</div>` : ""}
+          </div>`).join("")}
+        <div class="linha" style="margin-top:10px;flex-wrap:wrap">
+          <button type="button" class="btn pequeno" data-act="botao-add" data-i="${i}" ${s.buttons.length >= 3 ? "disabled" : ""}>+ Adicionar botão</button>
+          ${s.buttons.length >= 3 ? `<span class="pequeno">Máximo de 3 botões por mensagem.</span>` : ""}
+          ${!s.buttons.length ? `<span class="pequeno">Sem botão: a conversa termina nesta mensagem.</span>` : ""}
+        </div>
+        <div class="linha" style="margin-top:10px;flex-wrap:wrap">
+          <span class="pequeno">Depois desta mensagem, pedir:</span>
+          <select class="campo" style="width:auto" data-collect="${i}">
+            <option value="" ${!s.collect ? "selected" : ""}>nada</option>
+            <option value="email" ${s.collect === "email" ? "selected" : ""}>e-mail</option>
+            <option value="telefone" ${s.collect === "telefone" ? "selected" : ""}>telefone</option>
+          </select>
+          ${s.collect ? `<span class="pequeno">e depois ir pra</span><select class="campo" style="width:auto" data-collectnext="${i}">
+            <option value="">encerrar</option>
+            ${E.steps.filter((o) => o.id !== s.id).map((o) => `<option value="${o.id}" ${String(o.id) === String(s.collect_next) ? "selected" : ""}>Mensagem ${E.steps.indexOf(o) + 2}</option>`).join("")}
+          </select>` : ""}
+        </div>
+      </div>`).join("");
+
+    return `
+      <div class="grupo"><span class="rotulo">A conversa depois do toque</span>
+        ${ref}${passos}
+        <button type="button" class="btn" data-act="passo-add">+ Adicionar mensagem</button>
+        <div class="ajuda">Cada botão leva pra outra mensagem (ramifica a conversa), abre um link, ou encerra.</div>
+      </div>`;
+  }
+
+  // ------------------------------------------------------------------
+  // RENDER: prévia ao vivo (mockup de celular)
+  // ------------------------------------------------------------------
+  function bolha(passo) {
+    const texto = aplicaNome(passo.message || "", "Ana") || "(mensagem vazia)";
+    // Botão sem destino (nem link nem próxima mensagem) NÃO aparece, igual não é enviado
+    const botoes = (passo.buttons || []).filter((b) => (b.url && b.url.trim()) || b.check_follow || (b.next !== undefined && b.next !== null && b.next !== "")).slice(0, 3);
+    let h = `<div class="balao-grupo ${botoes.length ? "com-botoes" : ""}"><div class="balao">${esc(texto)}</div>`;
+    if (botoes.length) h += `<div class="botoes-anexados">${botoes.map((b) => `<div class="${b.url ? "lnk" : ""}">${esc(b.title || "Acessar")}</div>`).join("")}</div>`;
+    h += `</div>`;
+    for (const id of passo.assets || []) h += `<div class="anexo">📎 ${esc(nomesArq[id]?.nome || "arquivo anexado")}</div>`;
+    return h;
+  }
+
+  function renderPrevia() {
+    const box = raiz && raiz.querySelector("#ed-previa");
+    if (!box) return;
+    const flow = montarFlow(E);
+    const kw = E.keywords[0] || (E.match_any ? "amei 😍" : "quero");
+    const resp = E.public_replies.find((s) => s.trim()) || "";
+    let h = "";
+
+    if (E.trigger_type === "comment") {
+      h += `<div class="cel-coment"><b>pessoa_exemplo</b> ${esc(kw)}${resp ? `<div class="resp"><b>sua_conta</b> ${esc(resp)}</div>` : ""}</div>`;
+    } else if (E.trigger_type === "story_reply") {
+      h += `<div class="cel-sep">Respondeu ao seu story</div><div class="balao-eu">${esc(kw)}</div>`;
+    } else {
+      h += `<div class="balao-eu">${esc(kw)}</div>`;
+    }
+
+    if (E.trigger_type === "comment" && E.bio_mode) {
+      h += `<div class="cel-sep">Modo link na bio: só a resposta no comentário, sem DM.</div>`;
+    } else {
+      if (E.trigger_type === "comment") h += `<div class="cel-sep">No direct</div>`;
+      // Segue o caminho do primeiro botão que avança em cada mensagem
+      let passo = flow.steps[0];
+      const vistos = new Set();
+      while (passo && vistos.size < 8) {
+        vistos.add(String(passo.id));
+        h += bolha(passo);
+        const avanca = (passo.buttons || []).find((b) => b.check_follow || (b.next !== undefined && b.next !== null && b.next !== ""));
+        if (!avanca) break;
+        h += `<div class="balao-eu">${esc(avanca.title)}</div>`;
+        const prox = avanca.check_follow ? avanca.check_follow.yes : avanca.next;
+        passo = flow.steps.find((s) => String(s.id) === String(prox));
+        if (!passo || vistos.has(String(passo.id))) break;
+      }
+    }
+
+    box.innerHTML = `
+      <div class="rotulo" style="margin-bottom:12px">Prévia ao vivo</div>
+      <div class="celular">
+        <div class="cel-topo"><div class="av"></div><div><b>sua_conta</b><span>Instagram</span></div></div>
+        <div class="cel-chat">${h}</div>
+        <div class="cel-rodape"><div>Mensagem...</div></div>
+      </div>
+      <p class="previa-legenda">A prévia segue o primeiro botão de cada mensagem. Botão aparece quando tem destino (um link ou a próxima mensagem). {nome} aparece como "Ana".</p>`;
+    const chat = box.querySelector(".cel-chat");
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  window.Editor = { abrir, fechar, aberto: () => !!raiz, _montarFlow: montarFlow, _validar: validar };
+})();

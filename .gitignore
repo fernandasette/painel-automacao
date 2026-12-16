@@ -1,0 +1,8 @@
+# Segredos: NUNCA vão pro GitHub
+supabase/segredos.env
+*.env
+!supabase/segredos.exemplo.env
+supabase/.temp/
+.DS_Store
+Thumbs.db
+node_modules/

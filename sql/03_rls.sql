@@ -23,6 +23,17 @@ alter table public.ig_status       enable row level security;
 -- Tira qualquer acesso do anônimo
 revoke all on all tables in schema public from anon;
 
+-- PERMISSÕES DAS TABELAS (projetos novos do Supabase NÃO dão isso sozinhos).
+-- Sem estas linhas, as funções e o painel recebem "permission denied" e nada é gravado.
+grant usage on schema public to authenticated, service_role;
+-- As funções na nuvem (service_role) leem e gravam tudo:
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role, authenticated;
+-- O painel logado (authenticated): edita automações, leads, arquivos e agendados...
+grant select, insert, update, delete on public.ig_automations, public.ig_leads, public.ig_assets, public.ig_scheduled to authenticated;
+-- ...e só LÊ o histórico, a fila, o freio e os avisos.
+grant select on public.ig_deliveries, public.ig_send_queue, public.ig_send_budget, public.ig_status to authenticated;
+
 -- Helper: cria uma política "tudo pra quem está logado" (apaga a antiga se existir)
 do $$
 declare t text;

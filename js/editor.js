@@ -111,7 +111,8 @@
         produtos: (x.produtos || []).map((p) => ({ nome: p.nome || "", detalhe: p.detalhe || "", foto: p.foto || "", link: p.link || "" })),
       })),
       rodape: s.rodape || "",
-      buttons: (s.buttons || []).map((b) => ({
+      pagina: s.pagina?.slug ? { slug: s.pagina.slug, titulo: s.pagina.titulo || TITULO_LISTA } : null,
+      buttons: (s.pagina?.slug ? (s.buttons || []).filter((b) => slugDaUrl(b.url) !== s.pagina.slug) : (s.buttons || [])).map((b) => ({
         title: b.title || "", url: b.url || "", next: b.next ?? null,
         kind: b.url ? "link" : b.next !== undefined && b.next !== null && b.next !== "" ? "next" : "end",
       })),
@@ -130,14 +131,19 @@
     const url = normUrl(R.link_url);
     const userSteps = (R.has_button && R.action === "conversa" ? R.steps : []).map((s) => ({
       id: s.id, message: s.message, message_variants: [], assets: [],
-      buttons: s.buttons.map((b) =>
-        b.kind === "link" ? { title: b.title || "Acessar", url: normUrl(b.url) }
-        : b.kind === "next" && b.next !== null && b.next !== "" ? { title: b.title, next: b.next }
-        : { title: b.title }), // sem destino = encerra (não é enviado)
+      buttons: [
+        // "Um botão só": o botão que abre a lista de produtos vem primeiro
+        ...(s.pagina?.slug ? [{ title: s.pagina.titulo || TITULO_LISTA, url: urlLista(s.pagina.slug) }] : []),
+        ...s.buttons.map((b) =>
+          b.kind === "link" ? { title: b.title || "Acessar", url: normUrl(b.url) }
+          : b.kind === "next" && b.next !== null && b.next !== "" ? { title: b.title, next: b.next }
+          : { title: b.title }), // sem destino = encerra (não é enviado)
+      ].slice(0, 3),
+      pagina: s.pagina?.slug ? { slug: s.pagina.slug, titulo: s.pagina.titulo || TITULO_LISTA } : undefined,
       collect: s.collect ? { field: s.collect, next: s.collect_next === "" ? null : s.collect_next } : undefined,
-      carrossel: s.secoes?.length && s.formato !== "botoes" ? { secoes: secoesLimpas(s.secoes) } : undefined,
-      lista_botoes: s.secoes?.length && s.formato === "botoes" ? { secoes: secoesLimpas(s.secoes) } : undefined,
-      rodape: s.secoes?.length ? s.rodape : undefined,
+      carrossel: !s.pagina && s.secoes?.length && s.formato !== "botoes" ? { secoes: secoesLimpas(s.secoes) } : undefined,
+      lista_botoes: !s.pagina && s.secoes?.length && s.formato === "botoes" ? { secoes: secoesLimpas(s.secoes) } : undefined,
+      rodape: !s.pagina && s.secoes?.length ? s.rodape : undefined,
     }));
     const first = { id: R._firstId, message: R.message, message_variants: R.message_variants.filter((t) => t.trim()), assets: [], buttons: [] };
     const extras = []; // passos automáticos (o editor gera e esconde do construtor)
@@ -265,6 +271,15 @@
         if (URL_RE.test(s.message) || URL_RE.test(s.rodape || "")) p.push(`Mensagem ${n}: tem link escrito no texto. Link vai sempre em botão.`);
       }
     });
+    (temConstrutor ? R.steps : []).forEach((s, i) => {
+      if (!s.pagina) return;
+      const n = i + 2;
+      if (!s.pagina.slug) p.push(`Mensagem ${n}: escolha a lista de produtos que o botão abre.`);
+      if (!s.pagina.titulo.trim()) p.push(`Mensagem ${n}: dê nome ao botão da lista.`);
+      if (chars(s.pagina.titulo) > 20) p.push(`Mensagem ${n}: o botão "${s.pagina.titulo}" passa de 20 caracteres.`);
+      if (s.buttons.filter((b) => b.kind !== "end").length > 2) p.push(`Mensagem ${n}: com a lista, sobram só 2 botões (máximo de 3 por mensagem).`);
+      if (URL_RE.test(s.message)) p.push(`Mensagem ${n}: tem link escrito no texto. Link vai sempre em botão.`);
+    });
     if (R.repeat_on && R.trigger_type === "comment" && !R.repeat_message.trim()) p.push('Escreva o recado do "Se comentar de novo" ou desligue essa opção.');
     return p;
   }
@@ -279,6 +294,7 @@
     topoPosts = [...E.media_ids];
     sujo = false;
     buscarEscolhidos();
+    carregarListas(true);
     nomesArq = {};
     raiz = document.createElement("div");
     raiz.className = "editor";
@@ -420,6 +436,8 @@
         "botao-add": () => { E.steps[i].buttons.push({ title: "", kind: "end", url: "", next: null }); },
         "botao-del": () => { E.steps[i].buttons.splice(j, 1); },
         "arquivos": escolherArquivos,
+        "links-modo": () => mudarModoLinks(i, b.dataset.modo || ""),
+        "listas-recarregar": () => carregarListas(true),
         "carrossel-on": () => {
           const s = E.steps[i];
           s.formato = b.dataset.formato || "carrossel";
@@ -465,6 +483,12 @@
         } else {
           E.steps[i].buttons[j].next = t.value === "" ? null : Number(t.value);
         }
+      } else if (t.dataset.pagina !== undefined) {
+        E.steps[Number(t.dataset.pagina)].pagina.slug = t.value;
+      } else if (t.dataset.listaLink !== undefined) {
+        if (!t.value) return;
+        E.link_url = urlLista(t.value);
+        if (!E.button_title.trim() || /^(quero|acessar)/i.test(E.button_title.trim())) E.button_title = TITULO_LISTA;
       } else if (t.dataset.collect !== undefined) {
         E.steps[Number(t.dataset.collect)].collect = t.value;
       } else if (t.dataset.collectnext !== undefined) {
@@ -493,7 +517,7 @@
     return Math.max(1, ...ids) + 1;
   }
   function novoPasso() {
-    const p = { id: proximoId(), message: "", collect: "", collect_next: "", buttons: [], secoes: [], rodape: "", formato: "carrossel" };
+    const p = { id: proximoId(), message: "", collect: "", collect_next: "", buttons: [], secoes: [], rodape: "", formato: "carrossel", pagina: null };
     E.steps.push(p);
     return p;
   }
@@ -589,6 +613,18 @@
   // Carrossel de produtos
   // ------------------------------------------------------------------
   const MAX_CARTOES = 10;
+  const TITULO_LISTA = "Ver a lista completa";
+  const urlLista = (slug) => new URL("lista/?" + slug, location.href.split("#")[0]).href;
+  const slugDaUrl = (u) => (String(u || "").match(/\/lista\/\?(?:l=)?([a-z0-9][a-z0-9-]*)/) || [])[1] || "";
+  let listas = null; // [{slug, titulo}] das páginas de produtos (menu Listas)
+  async function carregarListas(forcar) {
+    if (listas && !forcar) return;
+    try {
+      const { data } = A.sb ? await A.sb.from("listas").select("slug,titulo").order("updated_at", { ascending: false }) : { data: [] };
+      listas = data || [];
+    } catch { listas = []; }
+    if (raiz && E && (E.action === "link" || E.steps.some((s) => s.pagina))) renderForm();
+  }
   const lojaDoLink = (u) => (/shopee|collshp/i.test(u) ? "Shopee" : /meli\.la|mercadoli[bv]re/i.test(u) ? "Mercado Livre" : /amazon|amzn/i.test(u) ? "Amazon" : "");
   const tiraEmoji = (s) => s.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
   const frase = (s) => { s = tiraEmoji(s).replace(/[:\-–]+$/, "").trim(); return s === s.toUpperCase() ? s.charAt(0) + s.slice(1).toLowerCase() : s; };
@@ -689,9 +725,6 @@
     const pl = planoLista(s);
     return `
       <div class="carrossel-edit">
-        <div class="passo-topo"><span class="rotulo">🔗 Lista em mensagens com botões</span>
-          <span><button type="button" class="btn fantasma pequeno" data-act="formato" data-formato="carrossel" data-i="${i}">Trocar pra carrossel</button>
-          <button type="button" class="btn fantasma pequeno perigo" data-act="carrossel-off" data-i="${i}">Tirar lista</button></span></div>
         <details class="colar"><summary>📋 Colar uma lista pronta</summary>
           <textarea class="campo" rows="6" data-colar="${i}" placeholder="BOLINHAS&#10;- Kit 24 bolinhas: https://...&#10;- Bolinhas peroladas: https://...&#10;&#10;GUIRLANDA E ENFEITES&#10;- Guirlanda 45cm: https://..."></textarea>
           <div class="ajuda">Linha sem link = nome do grupo. "Nome: link" = um botão. Link do WhatsApp vira um grupo próprio no começo.</div>
@@ -725,22 +758,81 @@
       </div>`;
   }
 
-  function renderCarrossel(s, i) {
-    if (!s.secoes?.length) {
-      return `<div class="linha" style="margin-top:10px;flex-wrap:wrap">
-        <button type="button" class="btn pequeno" data-act="carrossel-on" data-formato="carrossel" data-i="${i}">🛍️ Mandar produtos em carrossel</button>
-        <button type="button" class="btn pequeno" data-act="carrossel-on" data-formato="botoes" data-i="${i}">🔗 Mandar lista em mensagens com botões</button>
-        <span class="pequeno">Pra vários links: carrossel = cartões com foto; lista = mensagens seguidas com até 3 botões cada.</span></div>`;
+  // ------------------------------------------------------------------
+  // Muitos links? Carrossel / Várias mensagens / Um botão só (lista)
+  // ------------------------------------------------------------------
+  const modoLinks = (s) => (s.pagina ? "pagina" : s.secoes?.length ? (s.formato === "botoes" ? "botoes" : "carrossel") : "");
+  const MODOS_LINKS = [["carrossel", "Carrossel"], ["botoes", "Várias mensagens"], ["pagina", "Um botão só"]];
+
+  function seletorLinks(s, i) {
+    const m = modoLinks(s);
+    return `
+      <div class="varios-links">
+        <span class="rotulo">Muitos links? Escolha como mandar</span>
+        <div class="segmentos pilulas" role="group" aria-label="Como mandar vários links">
+          ${MODOS_LINKS.map(([v, r]) => `<button type="button" class="${m === v ? "ativo" : ""}" aria-pressed="${m === v}" data-act="links-modo" data-modo="${v}" data-i="${i}">${r}</button>`).join("")}
+        </div>
+        ${m ? `<button type="button" class="btn fantasma pequeno" data-act="links-modo" data-modo="" data-i="${i}">Voltar pro normal</button>` : ""}
+      </div>
+      ${m ? "" : `<div class="ajuda">Carrossel = cartões com foto. Várias mensagens = até 5 mensagens seguidas com 3 botões cada. Um botão só = 1 mensagem com o botão que abre a sua lista de produtos (menu Listas). Sem escolher, a mensagem vai normal.</div>`}
+      ${m === "pagina" ? renderPagina(s, i) : m ? renderCarrossel(s, i) : ""}`;
+  }
+
+  async function mudarModoLinks(i, novo) {
+    const s = E.steps[i];
+    if (novo === modoLinks(s)) return;
+    const temProdutos = (s.secoes || []).some((x) => x.produtos.some((p) => p.nome.trim() || p.link.trim()));
+    if ((novo === "" || novo === "pagina") && temProdutos &&
+      !(await A.confirmar(novo ? "Trocar pra Um botão só?" : "Voltar pro normal?", "Os produtos desta mensagem saem dela. Se quiser guardar, coloque-os numa lista no menu Listas.", { sim: "Trocar", perigo: true }))) return;
+    if (novo === "pagina") {
+      s.secoes = [];
+      s.pagina = { slug: listas?.length === 1 ? listas[0].slug : "", titulo: TITULO_LISTA };
+      if (!s.message.trim()) s.message = "Separei tudo numa lista com foto e link de cada um 👇";
+      if (s.buttons.filter((b) => b.kind !== "end").length > 2) A.toast("Com a lista, cabem só mais 2 botões nesta mensagem.");
+    } else if (novo === "") {
+      s.secoes = []; s.pagina = null;
+    } else {
+      s.pagina = null;
+      if (!s.secoes?.length) {
+        s.secoes = [{ titulo: "", produtos: [{ nome: "", detalhe: "", foto: "", link: "" }] }];
+        if (!s.message.trim()) s.message = "Separei tudo aqui pra você 👇";
+      }
+      s.formato = novo;
     }
+  }
+
+  function opcoesListas(sel) {
+    if (listas === null) return `<option value="">Carregando listas...</option>`;
+    const achou = !sel || listas.some((l) => l.slug === sel);
+    return `<option value="">Escolha a lista...</option>` +
+      (achou ? "" : `<option value="${esc(sel)}" selected>${esc(sel)} (não encontrada)</option>`) +
+      listas.map((l) => `<option value="${esc(l.slug)}" ${l.slug === sel ? "selected" : ""}>${esc(l.titulo || l.slug)}</option>`).join("");
+  }
+
+  function renderPagina(s, i) {
+    const p = s.pagina;
+    return `
+      <div class="carrossel-edit">
+        <label class="pequeno">Lista de produtos que o botão abre</label>
+        <div class="linha">
+          <select class="campo" data-pagina="${i}" aria-label="Lista de produtos">${opcoesListas(p.slug)}</select>
+          <button type="button" class="btn fantasma pequeno" data-act="listas-recarregar" data-i="${i}" title="Atualizar as listas">↻</button>
+        </div>
+        ${listas && !listas.length ? `<div class="aviso amarelo" style="margin-top:8px"><span class="ico">!</span><div>Você ainda não tem nenhuma lista. Crie uma no menu <b>Listas</b> e depois toque em ↻.</div></div>` : ""}
+        <div class="ajuda">${p.slug ? `O botão abre: ${esc(urlLista(p.slug))}. ` : ""}<a href="#/listas" target="_blank" rel="noopener">Criar ou editar listas</a> (abre em outra aba).</div>
+        <label class="pequeno" style="display:block;margin-top:10px">Texto do botão ${contador(`steps.${i}.pagina.titulo`)}</label>
+        <input class="campo" data-path="steps.${i}.pagina.titulo" value="${esc(p.titulo)}" placeholder="${TITULO_LISTA}">
+        <div class="ajuda">Vai 1 mensagem só: o texto acima e este botão. Pra mudar os produtos, edite a lista no menu Listas: a automação continua igual.</div>
+      </div>`;
+  }
+
+  function renderCarrossel(s, i) {
     if (s.formato === "botoes") return renderListaBotoes(s, i);
     const total = s.secoes.reduce((t, x) => t + x.produtos.length, 0);
     const carrosseis = s.secoes.reduce((t, x) => t + Math.max(1, Math.ceil(x.produtos.length / MAX_CARTOES)), 0);
     const semFoto = s.secoes.flatMap((x) => x.produtos).filter((p) => p.link.trim() && !p.foto.trim()).length;
     return `
       <div class="carrossel-edit">
-        <div class="passo-topo"><span class="rotulo">🛍️ Carrossel de produtos</span>
-          <span><button type="button" class="btn fantasma pequeno" data-act="formato" data-formato="botoes" data-i="${i}">Trocar pra lista com botões</button>
-          <button type="button" class="btn fantasma pequeno perigo" data-act="carrossel-off" data-i="${i}">Tirar carrossel</button></span></div>
         <details class="colar"><summary>📋 Colar uma lista pronta</summary>
           <textarea class="campo" rows="6" data-colar="${i}" placeholder="ÁRVORE E ENFEITES&#10;Árvore de Natal: https://...&#10;Pisca pisca (peguei branco quente): https://...&#10;&#10;GUIRLANDA&#10;Guirlanda 45cm: https://..."></textarea>
           <div class="ajuda">Linha sem link = nome da seção. "Nome (detalhe): link" = um produto. O que está entre parênteses vira o detalhe do cartão. Link de grupo do WhatsApp vira botão no final.</div>
@@ -1040,7 +1132,13 @@
             <div class="ajuda">Regra de ouro: o link vai NESSE campo, nunca no nome do botão. A pessoa vê só o nome bonito do botão.</div>
           </div>
           <div class="aviso dica"><span class="ico">i</span><div><b>Dica:</b> o padrão que mais funciona é Mensagem 1 curta + botão ("Quero! 👉") e o link ou o arquivo só depois do toque (escolha "Continua a conversa"). O toque abre a janela de 24h e mostra pro Instagram que a pessoa quis a conversa.</div></div>
-          <div class="aviso dica"><span class="ico">i</span><div><b>Quer mandar vários produtos em carrossel?</b> Escolha "Continua a conversa" aqui em cima: na Mensagem 2 aparece o botão "🛍️ Mandar produtos em carrossel". O carrossel só pode ir depois do toque (regra do Instagram).</div></div>`
+          <div class="grupo varios-links-link"><span class="rotulo">Muitos links? Use uma lista de produtos (Um botão só)</span>
+            <div class="linha">
+              <select class="campo" data-lista-link aria-label="Usar uma lista como link">${opcoesListas(slugDaUrl(E.link_url))}</select>
+              <button type="button" class="btn fantasma pequeno" data-act="listas-recarregar" title="Atualizar as listas">↻</button>
+            </div>
+            <div class="ajuda">Escolher uma lista coloca o link dela no campo acima. <a href="#/listas" target="_blank" rel="noopener">Criar ou editar listas</a> (abre em outra aba). Carrossel e Várias mensagens só vão depois do toque: pra eles, escolha "Continua a conversa".</div>
+          </div>`
         : renderConstrutor()}
       ` : `<div class="aviso dica"><span class="ico">i</span><div>Sem botão, a pessoa recebe só o texto. Sem toque, a janela de 24h não abre (arquivo e próximas mensagens não podem ir).</div></div>`}
 
@@ -1100,7 +1198,7 @@
         ${s.secoes?.length ? `<label class="pequeno">Mensagem curta antes do carrossel</label>` : ""}
         <textarea class="campo" rows="${s.secoes?.length ? 2 : 3}" data-path="steps.${i}.message" data-checalink placeholder="${s.secoes?.length ? "Separei tudo aqui pra você 🎄" : "O que chega depois do toque"}">${esc(s.message)}</textarea>
         ${barraEmojis(`steps.${i}.message`)}
-        ${renderCarrossel(s, i)}
+        ${seletorLinks(s, i)}
 
         ${s.buttons.map((b, j) => `
           <div class="botao-edit">
@@ -1119,9 +1217,9 @@
             ${b.kind === "end" ? `<div class="fim-conversa">Fim da conversa: esse botão não aparece pra pessoa. A conversa acaba aqui.</div>` : ""}
           </div>`).join("")}
         <div class="linha" style="margin-top:10px;flex-wrap:wrap">
-          <button type="button" class="btn pequeno" data-act="botao-add" data-i="${i}" ${s.buttons.length >= 3 ? "disabled" : ""}>+ Adicionar botão</button>
-          ${s.buttons.length >= 3 ? `<span class="pequeno">Máximo de 3 botões por mensagem.</span>` : ""}
-          ${!s.buttons.length ? `<span class="pequeno">Sem botão: a conversa termina nesta mensagem.</span>` : ""}
+          <button type="button" class="btn pequeno" data-act="botao-add" data-i="${i}" ${s.buttons.length >= (s.pagina ? 2 : 3) ? "disabled" : ""}>+ Adicionar botão</button>
+          ${s.buttons.length >= (s.pagina ? 2 : 3) ? `<span class="pequeno">Máximo de 3 botões por mensagem${s.pagina ? " (um é o da lista)" : ""}.</span>` : ""}
+          ${!s.buttons.length && !s.pagina ? `<span class="pequeno">Sem botão: a conversa termina nesta mensagem.</span>` : ""}
         </div>
         <div class="linha" style="margin-top:10px;flex-wrap:wrap">
           <span class="pequeno">Depois desta mensagem, pedir:</span>
@@ -1240,5 +1338,5 @@
     chat.scrollTop = chat.scrollHeight;
   }
 
-  window.Editor = { abrir, fechar, aberto: () => !!raiz, _montarFlow: montarFlow, _validar: validar, _lerLista: lerLista };
+  window.Editor = { abrir, fechar, aberto: () => !!raiz, _montarFlow: montarFlow, _validar: validar, _lerLista: lerLista, _estado: () => E };
 })();

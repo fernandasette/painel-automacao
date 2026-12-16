@@ -469,3 +469,14 @@ textarea.campo.alto { min-height: 200px; }
 .busca-auto .campo { flex: 1 1 260px; min-width: 0; margin: 0; }
 .lista-auto [hidden], #busca-vazio[hidden] { display: none !important; }
 
+
+/* Muitos links? Carrossel / Várias mensagens / Um botão só */
+.varios-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; }
+.varios-links > .rotulo { flex: 1 1 100%; font-weight: 560; font-size: 13px; }
+.segmentos.pilulas { background: none; border: 0; padding: 0; gap: 8px; }
+.segmentos.pilulas button { border: 1.5px solid var(--destaque); border-radius: 999px; padding: 7px 16px; background: var(--superficie); color: var(--destaque); font-weight: 600; font-size: 13.5px; box-shadow: none; }
+.segmentos.pilulas button:hover { background: var(--destaque-suave); }
+.segmentos.pilulas button.ativo { background: var(--destaque); color: #fff; }
+.segmentos.pilulas button:focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
+.varios-links-link { margin-top: 14px; }
+

@@ -703,7 +703,7 @@
             <div class="ajuda">O sistema alterna entre as variações. Use pelo menos 3: a mesma frase repetida em todo comentário parece robô pro Instagram. ${E.bio_mode ? "" : "Só responde aqui depois que a DM saiu (ou ficou garantida na fila)."}</div>
           </div>
           ${E.bio_mode ? "" : `
-          <div class="grupo">${interruptor("fallback_on", "Se a DM não chegar", "Quando o Instagram recusa a DM (conta que não aceita mensagens), responde no comentário pedindo um oi. Quando a pessoa chamar no direct, em até 7 dias, recebe esta automação.")}
+          <div class="grupo">${interruptor("fallback_on", "Se a DM não chegar", "Responde no comentário pedindo um oi quando o Instagram recusa a DM (conta que não aceita mensagens) ou quando a pessoa comenta que não chegou (\"não chegou\", \"não recebi\", \"cadê\"). Quando ela chamar no direct, em até 7 dias, recebe esta automação.")}
             ${E.fallback_on ? `<textarea class="campo" rows="3" style="margin-top:10px" data-path="fallback_reply">${esc(E.fallback_reply)}</textarea>
             <div class="ajuda">No máximo 1 vez por pessoa a cada 7 dias.</div>` : ""}
           </div>`}` : ""}

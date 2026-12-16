@@ -105,7 +105,8 @@
     R.steps = steps.slice(1).filter((s) => !s.auto).map((s) => ({
       id: s.id, message: s.message || "",
       collect: s.collect?.field || "", collect_next: s.collect?.next ?? "",
-      secoes: (s.carrossel?.secoes || []).map((x) => ({
+      formato: s.lista_botoes?.secoes?.length ? "botoes" : "carrossel",
+      secoes: (s.lista_botoes?.secoes || s.carrossel?.secoes || []).map((x) => ({
         titulo: x.titulo || "",
         produtos: (x.produtos || []).map((p) => ({ nome: p.nome || "", detalhe: p.detalhe || "", foto: p.foto || "", link: p.link || "" })),
       })),
@@ -119,6 +120,11 @@
     return R;
   }
 
+  const secoesLimpas = (secoes) => secoes.map((x) => ({
+    titulo: x.titulo.trim(),
+    produtos: x.produtos.map((p) => ({ nome: p.nome.trim(), detalhe: (p.detalhe || "").trim(), foto: (p.foto || "").trim(), link: normUrl(p.link) })),
+  }));
+
   /** Rascunho -> flow (formato da seção 7). A Mensagem 1 é sempre o PRIMEIRO passo. */
   function montarFlow(R) {
     const url = normUrl(R.link_url);
@@ -129,12 +135,8 @@
         : b.kind === "next" && b.next !== null && b.next !== "" ? { title: b.title, next: b.next }
         : { title: b.title }), // sem destino = encerra (não é enviado)
       collect: s.collect ? { field: s.collect, next: s.collect_next === "" ? null : s.collect_next } : undefined,
-      carrossel: s.secoes?.length ? {
-        secoes: s.secoes.map((x) => ({
-          titulo: x.titulo.trim(),
-          produtos: x.produtos.map((p) => ({ nome: p.nome.trim(), detalhe: p.detalhe.trim(), foto: p.foto.trim(), link: normUrl(p.link) })),
-        })),
-      } : undefined,
+      carrossel: s.secoes?.length && s.formato !== "botoes" ? { secoes: secoesLimpas(s.secoes) } : undefined,
+      lista_botoes: s.secoes?.length && s.formato === "botoes" ? { secoes: secoesLimpas(s.secoes) } : undefined,
       rodape: s.secoes?.length ? s.rodape : undefined,
     }));
     const first = { id: R._firstId, message: R.message, message_variants: R.message_variants.filter((t) => t.trim()), assets: [], buttons: [] };
@@ -253,12 +255,13 @@
         todos.forEach((pr, k) => {
           const qual = pr.nome.trim() || `produto ${k + 1}`;
           if (!pr.nome.trim()) p.push(`Mensagem ${n}: dê nome ao produto ${k + 1}.`);
-          if (chars(pr.nome) > 80) p.push(`Mensagem ${n}: o nome "${qual.slice(0, 30)}..." passa de 80 caracteres.`);
+          if (s.formato !== "botoes" && chars(pr.nome) > 80) p.push(`Mensagem ${n}: o nome "${qual.slice(0, 30)}..." passa de 80 caracteres.`);
           if (chars(pr.detalhe) > 80) p.push(`Mensagem ${n}: o detalhe de "${qual.slice(0, 30)}" passa de 80 caracteres.`);
           if (!pr.link.trim()) p.push(`Mensagem ${n}: cole o link de "${qual.slice(0, 40)}".`);
           else if (/\s/.test(pr.link.trim()) || !/\./.test(pr.link)) p.push(`Mensagem ${n}: o link de "${qual.slice(0, 40)}" parece errado.`);
           if (pr.foto.trim() && !/^https:\/\//i.test(pr.foto.trim())) p.push(`Mensagem ${n}: a foto de "${qual.slice(0, 40)}" tem que ser um link https://.`);
         });
+        if (s.formato === "botoes" && s.secoes.some((x) => URL_RE.test(x.titulo))) p.push(`Mensagem ${n}: tem link escrito no título de um grupo. Link vai sempre em botão.`);
         if (URL_RE.test(s.message) || URL_RE.test(s.rodape || "")) p.push(`Mensagem ${n}: tem link escrito no texto. Link vai sempre em botão.`);
       }
     });
@@ -419,6 +422,7 @@
         "arquivos": escolherArquivos,
         "carrossel-on": () => {
           const s = E.steps[i];
+          s.formato = b.dataset.formato || "carrossel";
           s.secoes = [{ titulo: "", produtos: [{ nome: "", detalhe: "", foto: "", link: "" }] }];
           if (!s.message.trim()) s.message = "Separei tudo aqui pra você 🎄";
           s.rodape = s.rodape || "";
@@ -436,6 +440,7 @@
           if (p > 0) [ps[p - 1], ps[p]] = [ps[p], ps[p - 1]];
         },
         "colar-lista": () => colarLista(i),
+        "formato": () => { E.steps[i].formato = b.dataset.formato; },
         "fotos-buscar": () => buscarFotos(i),
         "foto-biblioteca": () => fotoDaBiblioteca(i, Number(b.dataset.k), Number(b.dataset.p)),
         "arquivo-del": () => { E.assets = E.assets.filter((x) => x !== b.dataset.id); },
@@ -488,7 +493,7 @@
     return Math.max(1, ...ids) + 1;
   }
   function novoPasso() {
-    const p = { id: proximoId(), message: "", collect: "", collect_next: "", buttons: [], secoes: [], rodape: "" };
+    const p = { id: proximoId(), message: "", collect: "", collect_next: "", buttons: [], secoes: [], rodape: "", formato: "carrossel" };
     E.steps.push(p);
     return p;
   }
@@ -600,7 +605,7 @@
     const linhas = texto.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const secoes = []; let atual = null; const extras = [];
     for (let k = 0; k < linhas.length; k++) {
-      let l = linhas[k];
+      let l = linhas[k].replace(/^[-•*–]\s+/, "");
       let m = l.match(URL_RE);
       let nomeLinha = l;
       if (!m && linhas[k + 1] && /^(https?:\/\/|www\.)\S+$/i.test(linhas[k + 1])) { m = linhas[k + 1].match(URL_RE); k++; }
@@ -627,6 +632,11 @@
     const temAlgo = s.secoes.some((x) => x.produtos.some((p) => p.nome.trim() || p.link.trim()));
     if (temAlgo && !(await A.confirmar("Trocar os produtos?", "Os produtos que já estão aqui serão substituídos pela lista colada.", { sim: "Trocar" }))) return;
     s.secoes = secoes;
+    if (s.formato === "botoes") {
+      // grupo VIP/WhatsApp vira um grupo próprio no começo (cada link num botão)
+      for (const x of extras.reverse()) s.secoes.unshift({ titulo: "📲 " + (frase(x.texto) || "Grupo VIP"), produtos: [{ nome: "Entrar no grupo", detalhe: "", foto: "", link: x.url }] });
+      extras.length = 0;
+    }
     for (const x of extras) {
       if (s.buttons.length >= 3) break;
       if (!s.buttons.some((b) => b.url === x.url)) s.buttons.push({ title: "Grupo de PROMOS ⭐", kind: "link", url: x.url, next: null });
@@ -658,18 +668,79 @@
     E.steps[i].secoes[k].produtos[p].foto = img.public_url;
   }
 
+  /** Mesma conta do servidor: grupos -> mensagens de até 3 botões, no máx. 5 mensagens no total. */
+  function planoLista(s) {
+    const extras = (s.message.trim() ? 1 : 0) + (s.buttons.some((b) => b.kind !== "end") ? 1 : 0);
+    const limite = Math.max(0, 5 - extras);
+    const msgs = [], fora = [];
+    for (const x of s.secoes) {
+      const ps = x.produtos.filter((p) => p.nome.trim() && p.link.trim());
+      for (let k = 0; k < ps.length; k += 3) {
+        const pedaco = ps.slice(k, k + 3);
+        if (msgs.length >= limite) { fora.push(...pedaco); continue; }
+        msgs.push({ titulo: x.titulo.trim() || "👇", ps: pedaco });
+      }
+    }
+    return { msgs, fora, extras, limite };
+  }
+  const tituloBotao = (nome) => { const a = Array.from((nome || "").replace(/\s+/g, " ").trim()); return a.length <= 20 ? a.join("") : a.slice(0, 19).join("").trimEnd() + "…"; };
+
+  function renderListaBotoes(s, i) {
+    const pl = planoLista(s);
+    return `
+      <div class="carrossel-edit">
+        <div class="passo-topo"><span class="rotulo">🔗 Lista em mensagens com botões</span>
+          <span><button type="button" class="btn fantasma pequeno" data-act="formato" data-formato="carrossel" data-i="${i}">Trocar pra carrossel</button>
+          <button type="button" class="btn fantasma pequeno perigo" data-act="carrossel-off" data-i="${i}">Tirar lista</button></span></div>
+        <details class="colar"><summary>📋 Colar uma lista pronta</summary>
+          <textarea class="campo" rows="6" data-colar="${i}" placeholder="BOLINHAS&#10;- Kit 24 bolinhas: https://...&#10;- Bolinhas peroladas: https://...&#10;&#10;GUIRLANDA E ENFEITES&#10;- Guirlanda 45cm: https://..."></textarea>
+          <div class="ajuda">Linha sem link = nome do grupo. "Nome: link" = um botão. Link do WhatsApp vira um grupo próprio no começo.</div>
+          <button type="button" class="btn pequeno" data-act="colar-lista" data-i="${i}">Transformar em botões</button>
+        </details>
+        <div class="pequeno" style="margin:10px 0">Vai em <b>${pl.msgs.length + pl.extras}</b> mensagem(ns) seguidas (máximo 5${pl.extras ? ", contando a abertura" + (pl.extras > 1 ? " e a final" : "") : ""}), com 1 segundo entre elas.</div>
+        ${pl.fora.length ? `<div class="aviso alerta"><span class="ico">!</span><div><b>Não coube tudo em 5 mensagens. Ficaram de fora:</b> ${pl.fora.map((p) => esc(p.nome)).join(", ")}. Junte grupos (até 3 por mensagem) ou tire produtos.</div></div>` : ""}
+        ${s.secoes.map((x, k) => `
+          <div class="secao-edit">
+            <label class="pequeno">Título da mensagem (o nome do grupo)</label>
+            <div class="linha">
+              <input class="campo" data-path="steps.${i}.secoes.${k}.titulo" value="${esc(x.titulo)}" placeholder="Ex.: 🎄 Bolinhas">
+              ${s.secoes.length > 1 ? `<button type="button" class="btn fantasma pequeno perigo" data-act="secao-del" data-i="${i}" data-k="${k}" title="Apagar grupo">×</button>` : ""}
+            </div>
+            ${x.produtos.length > 3 ? `<div class="ajuda">Mais de 3 produtos: esse grupo vai em ${Math.ceil(x.produtos.length / 3)} mensagens.</div>` : ""}
+            ${x.produtos.map((p, j) => `
+              <div class="linha botao-lista">
+                <input class="campo" data-path="steps.${i}.secoes.${k}.produtos.${j}.nome" value="${esc(p.nome)}" placeholder="Nome (vira o botão)" style="max-width:220px">
+                ${contador(`steps.${i}.secoes.${k}.produtos.${j}.nome`)}
+                <input class="campo" data-path="steps.${i}.secoes.${k}.produtos.${j}.link" value="${esc(p.link)}" placeholder="Link: https://...">
+                ${j > 0 ? `<button type="button" class="btn fantasma pequeno" data-act="produto-sobe" data-i="${i}" data-k="${k}" data-p="${j}" title="Subir">↑</button>` : ""}
+                <button type="button" class="btn fantasma pequeno perigo" data-act="produto-del" data-i="${i}" data-k="${k}" data-p="${j}" title="Apagar">×</button>
+              </div>
+              ${chars(p.nome) > 20 ? `<div class="ajuda">Vai aparecer: "${esc(tituloBotao(p.nome))}"</div>` : ""}`).join("")}
+            <button type="button" class="btn pequeno" data-act="produto-add" data-i="${i}" data-k="${k}">+ Produto</button>
+          </div>`).join("")}
+        <button type="button" class="btn pequeno" data-act="secao-add" data-i="${i}">+ Grupo</button>
+        <div class="ajuda">Cada grupo vira uma mensagem com o título e até 3 botões (um por produto). Texto do botão: até 20 caracteres; se passar, o painel encurta.</div>
+        <label class="pequeno" style="display:block;margin-top:12px">Mensagem final (opcional, leva os botões abaixo)</label>
+        <textarea class="campo" rows="2" data-path="steps.${i}.rodape" data-checalink placeholder="Mais links 👇">${esc(s.rodape || "")}</textarea>
+      </div>`;
+  }
+
   function renderCarrossel(s, i) {
     if (!s.secoes?.length) {
-      return `<div style="margin-top:10px"><button type="button" class="btn pequeno" data-act="carrossel-on" data-i="${i}">🛍️ Mandar produtos em carrossel</button>
-        <span class="pequeno">Cada produto vira um cartão com foto e botão "Comprar 🛒".</span></div>`;
+      return `<div class="linha" style="margin-top:10px;flex-wrap:wrap">
+        <button type="button" class="btn pequeno" data-act="carrossel-on" data-formato="carrossel" data-i="${i}">🛍️ Mandar produtos em carrossel</button>
+        <button type="button" class="btn pequeno" data-act="carrossel-on" data-formato="botoes" data-i="${i}">🔗 Mandar lista em mensagens com botões</button>
+        <span class="pequeno">Pra vários links: carrossel = cartões com foto; lista = mensagens seguidas com até 3 botões cada.</span></div>`;
     }
+    if (s.formato === "botoes") return renderListaBotoes(s, i);
     const total = s.secoes.reduce((t, x) => t + x.produtos.length, 0);
     const carrosseis = s.secoes.reduce((t, x) => t + Math.max(1, Math.ceil(x.produtos.length / MAX_CARTOES)), 0);
     const semFoto = s.secoes.flatMap((x) => x.produtos).filter((p) => p.link.trim() && !p.foto.trim()).length;
     return `
       <div class="carrossel-edit">
         <div class="passo-topo"><span class="rotulo">🛍️ Carrossel de produtos</span>
-          <button type="button" class="btn fantasma pequeno perigo" data-act="carrossel-off" data-i="${i}">Tirar carrossel</button></div>
+          <span><button type="button" class="btn fantasma pequeno" data-act="formato" data-formato="botoes" data-i="${i}">Trocar pra lista com botões</button>
+          <button type="button" class="btn fantasma pequeno perigo" data-act="carrossel-off" data-i="${i}">Tirar carrossel</button></span></div>
         <details class="colar"><summary>📋 Colar uma lista pronta</summary>
           <textarea class="campo" rows="6" data-colar="${i}" placeholder="ÁRVORE E ENFEITES&#10;Árvore de Natal: https://...&#10;Pisca pisca (peguei branco quente): https://...&#10;&#10;GUIRLANDA&#10;Guirlanda 45cm: https://..."></textarea>
           <div class="ajuda">Linha sem link = nome da seção. "Nome (detalhe): link" = um produto. O que está entre parênteses vira o detalhe do cartão. Link de grupo do WhatsApp vira botão no final.</div>
@@ -1079,6 +1150,7 @@
   // ------------------------------------------------------------------
   function bolha(passo) {
     if (passo.carrossel?.secoes?.length) return bolhaCarrossel(passo);
+    if (passo.lista_botoes?.secoes?.length) return bolhaLista(passo);
     const texto = aplicaNome(passo.message || "", "Ana") || "(mensagem vazia)";
     // Botão sem destino (nem link nem próxima mensagem) NÃO aparece, igual não é enviado
     const botoes = (passo.buttons || []).filter((b) => (b.url && b.url.trim()) || b.check_follow || (b.next !== undefined && b.next !== null && b.next !== "")).slice(0, 3);
@@ -1086,6 +1158,15 @@
     if (botoes.length) h += `<div class="botoes-anexados">${botoes.map((b) => `<div class="${b.url ? "lnk" : ""}">${esc(b.title || "Acessar")}</div>`).join("")}</div>`;
     h += `</div>`;
     for (const id of passo.assets || []) h += `<div class="anexo">📎 ${esc(nomesArq[id]?.nome || "arquivo anexado")}</div>`;
+    return h;
+  }
+
+  function bolhaLista(passo) {
+    let h = passo.message?.trim() ? `<div class="balao-grupo"><div class="balao">${esc(aplicaNome(passo.message, "Ana"))}</div></div>` : "";
+    const finais = (passo.buttons || []).filter((b) => (b.url && b.url.trim()) || (b.next !== undefined && b.next !== null && b.next !== ""));
+    const pl = planoLista({ message: passo.message || "", buttons: finais.map(() => ({ kind: "link" })), secoes: passo.lista_botoes.secoes.map((x) => ({ titulo: x.titulo, produtos: x.produtos.map((p) => ({ nome: p.nome || "", link: p.link || "" })) })) });
+    for (const m of pl.msgs) h += bolha({ message: m.titulo, buttons: m.ps.map((p) => ({ title: tituloBotao(p.nome), url: p.link })) });
+    if (finais.length) h += bolha({ message: passo.rodape || "Mais links 👇", buttons: finais });
     return h;
   }
 

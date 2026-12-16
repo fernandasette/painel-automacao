@@ -27,9 +27,40 @@ export type Passo = {
   auto?: boolean;
   /** Carrossel de produtos (generic template). Só vai DENTRO da janela (depois de um toque). */
   carrossel?: { secoes: Secao[] };
-  /** Texto da mensagem que leva os botões do passo, mandada DEPOIS do carrossel. */
+  /** Lista em várias mensagens seguidas: cada grupo vira mensagem(ns) com até 3 botões de link. */
+  lista_botoes?: { secoes: Secao[] };
+  /** Texto da mensagem que leva os botões do passo, mandada DEPOIS do carrossel / da lista. */
   rodape?: string;
 };
+
+const MAX_MSGS_LISTA = 5;
+/** Nome do produto -> texto de botão (até 20; se passar, corta e põe "…"). */
+export const tituloBotao = (nome: string) => {
+  const a = Array.from((nome ?? "").replace(/\s+/g, " ").trim());
+  return a.length <= 20 ? a.join("") : a.slice(0, 19).join("").trimEnd() + "…";
+};
+
+/**
+ * Grupos -> mensagens de até 3 botões. No máximo 5 mensagens NO TOTAL
+ * (contando a mensagem de abertura e a final, se tiver). O que não couber volta em "fora".
+ */
+export function montarListaBotoes(secoes: Secao[], extras = 0) {
+  const limite = Math.max(0, MAX_MSGS_LISTA - extras);
+  const mensagens: { titulo: string; botoes: { title: string; url: string }[] }[] = [];
+  const fora: Produto[] = [];
+  for (const s of secoes ?? []) {
+    const ps = (s.produtos ?? []).filter((p) => p?.link?.trim() && p?.nome?.trim());
+    for (let i = 0; i < ps.length; i += 3) {
+      const pedaco = ps.slice(i, i + 3);
+      if (mensagens.length >= limite) { fora.push(...pedaco); continue; }
+      mensagens.push({
+        titulo: (s.titulo ?? "").trim() || "👇",
+        botoes: pedaco.map((p) => ({ title: tituloBotao(p.nome), url: normalizaUrl(p.link) })),
+      });
+    }
+  }
+  return { mensagens, fora };
+}
 export type Produto = { nome: string; detalhe?: string; foto?: string; link: string };
 export type Secao = { titulo?: string; produtos: Produto[] };
 
@@ -142,6 +173,33 @@ export async function enviarPasso(
     }
     if (msg.buttons?.length) {
       await pausa(700);
+      await enviarComFallback(recipient, { text: aplicaNome(passo.rodape?.trim() || "Mais links 👇", nome), buttons: msg.buttons });
+    }
+    if (passo.delay && temValor(passo.delay.next)) {
+      await db.from("ig_scheduled").insert({
+        ig_user_id: ctx.userId, automation_id: auto.id, step_id: String(passo.delay.next),
+        send_at: new Date(Date.now() + Math.max(5, Number(passo.delay.seconds) || 60) * 1000).toISOString(),
+      });
+    }
+    return { ...r, ok: true, temLink: true };
+  }
+
+  if (naJanela && passo.lista_botoes?.secoes?.length) {
+    // abertura -> grupo 1 (até 3 botões) -> grupo 2 -> ... -> final com os botões do passo. 1 s entre cada.
+    const temAbertura = !!msg.text.trim(), temFinal = !!msg.buttons?.length;
+    const { mensagens } = montarListaBotoes(passo.lista_botoes.secoes, (temAbertura ? 1 : 0) + (temFinal ? 1 : 0));
+    let r: Envio = { ok: true };
+    let primeira = true;
+    if (temAbertura) { r = await enviarMensagem(recipient, { text: msg.text }); primeira = false; }
+    if (!r.ok) return { ...r, temLink: false };
+    for (const m of mensagens) {
+      if (!primeira) await pausa(1000);
+      primeira = false;
+      const rm = await enviarComFallback(recipient, { text: aplicaNome(m.titulo, nome), buttons: m.botoes.map((b) => ({ type: "web_url" as const, ...b })) });
+      if (!rm.ok) return { ...rm, temLink: false };
+    }
+    if (temFinal) {
+      await pausa(1000);
       await enviarComFallback(recipient, { text: aplicaNome(passo.rodape?.trim() || "Mais links 👇", nome), buttons: msg.buttons });
     }
     if (passo.delay && temValor(passo.delay.next)) {

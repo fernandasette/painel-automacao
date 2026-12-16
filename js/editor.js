@@ -111,7 +111,7 @@
   /** Rascunho -> flow (formato da seção 7). A Mensagem 1 é sempre o PRIMEIRO passo. */
   function montarFlow(R) {
     const url = normUrl(R.link_url);
-    const userSteps = R.steps.map((s) => ({
+    const userSteps = (R.has_button && R.action === "conversa" ? R.steps : []).map((s) => ({
       id: s.id, message: s.message, message_variants: [], assets: [],
       buttons: s.buttons.map((b) =>
         b.kind === "link" ? { title: b.title || "Acessar", url: normUrl(b.url) }
@@ -216,7 +216,9 @@
       if (R.action === "conversa" && !R.steps.length) p.push("Monte a Mensagem 2 (o que chega depois do toque).");
     }
     if (R.assets.length && !R.has_button) p.push('Arquivo só pode ir depois de um toque: ligue o "Botão na mensagem".');
-    R.steps.forEach((s, i) => {
+    // Mensagem 2 em diante só existe (e só aparece) com botão + "Continua a conversa"
+    const temConstrutor = R.has_button && R.action === "conversa";
+    (temConstrutor ? R.steps : []).forEach((s, i) => {
       const n = i + 2;
       if (!s.message.trim()) p.push(`A Mensagem ${n} está vazia.`);
       s.buttons.forEach((b, j) => {

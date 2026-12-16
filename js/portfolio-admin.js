@@ -390,7 +390,10 @@
   // ------------------------------------------------------------------
   // TELA
   // ------------------------------------------------------------------
-  const linkPublico = () => new URL("portfolio/", location.href.split("#")[0]).href;
+  // No ar, o link bonito é fernandasette.github.io/portfolio/ (repo "portfolio", que só carrega esta página)
+  const linkPublico = () => location.hostname === "fernandasette.github.io"
+    ? "https://fernandasette.github.io/portfolio/"
+    : new URL("portfolio/", location.href.split("#")[0]).href;
 
   async function abrir(pag) {
     pag.classList.add("larga");

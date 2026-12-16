@@ -446,6 +446,8 @@
   // ------------------------------------------------------------------
   const NOME_GATILHO = { comment: "Comentário em post", story_reply: "Resposta de story", dm: "Mensagem no direct" };
 
+  const busca = { texto: "", filtro: "todas" }; // fica guardada ao voltar do editor
+
   async function telaAutomacoes() {
     const box = $("#aba-conteudo");
     let lista = [];
@@ -469,8 +471,46 @@
       return;
     }
 
-    box.innerHTML = `<div class="lista-auto">${lista.map(cartaoAutomacao).join("")}</div>`;
+    box.innerHTML = `
+      <div class="busca-auto">
+        <input class="campo" id="busca-auto" type="search" placeholder="🔎 Pesquisar automação: nome, palavra, produto..." value="${esc(busca.texto)}" autocomplete="off">
+        <div class="segmentos" role="group" aria-label="Filtrar">
+          ${[["todas", "Todas"], ["ligadas", "Ligadas"], ["desligadas", "Desligadas"]].map(([v, r]) => `<button type="button" class="${busca.filtro === v ? "ativo" : ""}" data-filtro="${v}">${r}</button>`).join("")}
+        </div>
+      </div>
+      <p class="pequeno" id="busca-info"></p>
+      <div class="lista-auto">${lista.map(cartaoAutomacao).join("")}</div>
+      <div class="cartao vazio" id="busca-vazio" hidden><p>Nenhuma automação encontrada. Tente outra palavra.</p></div>`;
     lista.forEach((a) => carregarNumeros(a));
+
+    // texto pesquisável de cada automação: nome, palavras, mensagens, botões e produtos
+    const semAc = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const textoDe = (a) => semAc([a.nome, a.keyword, a.public_reply, ...(a.public_reply_variants || []),
+      ...((a.flow && a.flow.steps) || []).flatMap((s) => [s.message, s.rodape, ...(s.buttons || []).map((b) => b.title),
+        ...[...((s.carrossel && s.carrossel.secoes) || []), ...((s.lista_botoes && s.lista_botoes.secoes) || [])].flatMap((x) => [x.titulo, ...(x.produtos || []).map((p) => p.nome)])]),
+    ].join(" "));
+    const indice = Object.fromEntries(lista.map((a) => [a.id, textoDe(a)]));
+    const aplicarBusca = () => {
+      const termos = semAc(busca.texto).split(/\s+/).filter(Boolean);
+      let n = 0;
+      for (const a of lista) {
+        const passa = termos.every((w) => indice[a.id].includes(w)) &&
+          (busca.filtro === "todas" || (busca.filtro === "ligadas") === !!a.active);
+        const card = box.querySelector(`[data-auto="${a.id}"]`);
+        if (card) card.hidden = !passa;
+        if (passa) n++;
+      }
+      $("#busca-vazio", box).hidden = n > 0;
+      $("#busca-info", box).textContent = termos.length || busca.filtro !== "todas" ? `${n} de ${lista.length} automações` : `${lista.length} automações`;
+    };
+    aplicarBusca();
+    $("#busca-auto", box).addEventListener("input", (e) => { busca.texto = e.target.value; aplicarBusca(); });
+    $$("[data-filtro]", box).forEach((b) => b.addEventListener("click", () => {
+      busca.filtro = b.dataset.filtro;
+      $$("[data-filtro]", box).forEach((x) => x.classList.toggle("ativo", x === b));
+      aplicarBusca();
+    }));
+    if (busca.texto) { const i = $("#busca-auto", box); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 
     box.onclick = async (e) => {
       const card = e.target.closest("[data-auto]");
@@ -492,7 +532,7 @@
         if (e.target !== inp) return; // o clique no label dispara de novo no input
         const { error } = await sb.from("ig_automations").update({ active: inp.checked, updated_at: new Date().toISOString() }).eq("id", id);
         if (error) { inp.checked = !inp.checked; toast("Não deu pra salvar: " + error.message); }
-        else { auto.active = inp.checked; toast(inp.checked ? "Automação ligada" : "Automação desligada"); carregarNumeros(auto); }
+        else { auto.active = inp.checked; toast(inp.checked ? "Automação ligada" : "Automação desligada"); carregarNumeros(auto); aplicarBusca(); }
         return;
       }
       abrirHistorico(auto);

@@ -463,3 +463,9 @@ textarea.campo.alto { min-height: 200px; }
 
 .botao-lista { gap: 6px; align-items: center; }
 .botao-lista .contador { float: none; white-space: nowrap; }
+
+/* barra de pesquisa da lista de automações */
+.busca-auto { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+.busca-auto .campo { flex: 1 1 260px; min-width: 0; margin: 0; }
+.lista-auto [hidden], #busca-vazio[hidden] { display: none !important; }
+

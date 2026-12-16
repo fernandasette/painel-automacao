@@ -105,6 +105,11 @@
     R.steps = steps.slice(1).filter((s) => !s.auto).map((s) => ({
       id: s.id, message: s.message || "",
       collect: s.collect?.field || "", collect_next: s.collect?.next ?? "",
+      secoes: (s.carrossel?.secoes || []).map((x) => ({
+        titulo: x.titulo || "",
+        produtos: (x.produtos || []).map((p) => ({ nome: p.nome || "", detalhe: p.detalhe || "", foto: p.foto || "", link: p.link || "" })),
+      })),
+      rodape: s.rodape || "",
       buttons: (s.buttons || []).map((b) => ({
         title: b.title || "", url: b.url || "", next: b.next ?? null,
         kind: b.url ? "link" : b.next !== undefined && b.next !== null && b.next !== "" ? "next" : "end",
@@ -124,6 +129,13 @@
         : b.kind === "next" && b.next !== null && b.next !== "" ? { title: b.title, next: b.next }
         : { title: b.title }), // sem destino = encerra (não é enviado)
       collect: s.collect ? { field: s.collect, next: s.collect_next === "" ? null : s.collect_next } : undefined,
+      carrossel: s.secoes?.length ? {
+        secoes: s.secoes.map((x) => ({
+          titulo: x.titulo.trim(),
+          produtos: x.produtos.map((p) => ({ nome: p.nome.trim(), detalhe: p.detalhe.trim(), foto: p.foto.trim(), link: normUrl(p.link) })),
+        })),
+      } : undefined,
+      rodape: s.secoes?.length ? s.rodape : undefined,
     }));
     const first = { id: R._firstId, message: R.message, message_variants: R.message_variants.filter((t) => t.trim()), assets: [], buttons: [] };
     const extras = []; // passos automáticos (o editor gera e esconde do construtor)
@@ -235,6 +247,20 @@
         if (b.kind === "link" && !b.url.trim()) p.push(`Mensagem ${n}: cole o link do botão "${nome}".`);
         if (b.kind === "next" && (b.next === null || b.next === "")) p.push(`Mensagem ${n}: escolha pra qual mensagem o botão "${nome}" leva.`);
       });
+      if (s.secoes?.length) {
+        const todos = s.secoes.flatMap((x) => x.produtos);
+        if (!todos.length) p.push(`Mensagem ${n}: o carrossel está sem produtos.`);
+        todos.forEach((pr, k) => {
+          const qual = pr.nome.trim() || `produto ${k + 1}`;
+          if (!pr.nome.trim()) p.push(`Mensagem ${n}: dê nome ao produto ${k + 1}.`);
+          if (chars(pr.nome) > 80) p.push(`Mensagem ${n}: o nome "${qual.slice(0, 30)}..." passa de 80 caracteres.`);
+          if (chars(pr.detalhe) > 80) p.push(`Mensagem ${n}: o detalhe de "${qual.slice(0, 30)}" passa de 80 caracteres.`);
+          if (!pr.link.trim()) p.push(`Mensagem ${n}: cole o link de "${qual.slice(0, 40)}".`);
+          else if (/\s/.test(pr.link.trim()) || !/\./.test(pr.link)) p.push(`Mensagem ${n}: o link de "${qual.slice(0, 40)}" parece errado.`);
+          if (pr.foto.trim() && !/^https:\/\//i.test(pr.foto.trim())) p.push(`Mensagem ${n}: a foto de "${qual.slice(0, 40)}" tem que ser um link https://.`);
+        });
+        if (URL_RE.test(s.message) || URL_RE.test(s.rodape || "")) p.push(`Mensagem ${n}: tem link escrito no texto. Link vai sempre em botão.`);
+      }
     });
     if (R.repeat_on && R.trigger_type === "comment" && !R.repeat_message.trim()) p.push('Escreva o recado do "Se comentar de novo" ou desligue essa opção.');
     return p;
@@ -328,8 +354,9 @@
       const cont = raiz.querySelector(`[data-contador="${path}"]`);
       if (cont) {
         const n = chars(getPath(path));
-        cont.textContent = `${n}/20`;
-        cont.classList.toggle("estourou", n > 20);
+        const max = Number(cont.dataset.max || 20);
+        cont.textContent = `${n}/${max}`;
+        cont.classList.toggle("estourou", n > max);
       }
       if (t.dataset.render) renderForm();
       renderPrevia();
@@ -390,6 +417,27 @@
         "botao-add": () => { E.steps[i].buttons.push({ title: "", kind: "end", url: "", next: null }); },
         "botao-del": () => { E.steps[i].buttons.splice(j, 1); },
         "arquivos": escolherArquivos,
+        "carrossel-on": () => {
+          const s = E.steps[i];
+          s.secoes = [{ titulo: "", produtos: [{ nome: "", detalhe: "", foto: "", link: "" }] }];
+          if (!s.message.trim()) s.message = "Separei tudo aqui pra você 🎄";
+          s.rodape = s.rodape || "";
+        },
+        "carrossel-off": async () => {
+          if (!(await A.confirmar("Tirar o carrossel?", "Os produtos desta mensagem serão apagados.", { sim: "Tirar", perigo: true }))) return;
+          E.steps[i].secoes = [];
+        },
+        "secao-add": () => { E.steps[i].secoes.push({ titulo: "", produtos: [{ nome: "", detalhe: "", foto: "", link: "" }] }); },
+        "secao-del": () => { E.steps[i].secoes.splice(Number(b.dataset.k), 1); },
+        "produto-add": () => { E.steps[i].secoes[Number(b.dataset.k)].produtos.push({ nome: "", detalhe: "", foto: "", link: "" }); },
+        "produto-del": () => { E.steps[i].secoes[Number(b.dataset.k)].produtos.splice(Number(b.dataset.p), 1); },
+        "produto-sobe": () => {
+          const ps = E.steps[i].secoes[Number(b.dataset.k)].produtos, p = Number(b.dataset.p);
+          if (p > 0) [ps[p - 1], ps[p]] = [ps[p], ps[p - 1]];
+        },
+        "colar-lista": () => colarLista(i),
+        "fotos-buscar": () => buscarFotos(i),
+        "foto-biblioteca": () => fotoDaBiblioteca(i, Number(b.dataset.k), Number(b.dataset.p)),
         "arquivo-del": () => { E.assets = E.assets.filter((x) => x !== b.dataset.id); },
       };
       if (!acoes[act]) return;
@@ -440,7 +488,7 @@
     return Math.max(1, ...ids) + 1;
   }
   function novoPasso() {
-    const p = { id: proximoId(), message: "", collect: "", collect_next: "", buttons: [] };
+    const p = { id: proximoId(), message: "", collect: "", collect_next: "", buttons: [], secoes: [], rodape: "" };
     E.steps.push(p);
     return p;
   }
@@ -530,6 +578,136 @@
     el.focus();
     el.selectionStart = el.selectionEnd = ini + texto.length;
     el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  // ------------------------------------------------------------------
+  // Carrossel de produtos
+  // ------------------------------------------------------------------
+  const MAX_CARTOES = 10;
+  const lojaDoLink = (u) => (/shopee|collshp/i.test(u) ? "Shopee" : /meli\.la|mercadoli[bv]re/i.test(u) ? "Mercado Livre" : /amazon|amzn/i.test(u) ? "Amazon" : "");
+  const tiraEmoji = (s) => s.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
+  const frase = (s) => { s = tiraEmoji(s).replace(/[:\-–]+$/, "").trim(); return s === s.toUpperCase() ? s.charAt(0) + s.slice(1).toLowerCase() : s; };
+
+  /**
+   * Lê a lista do jeito que ela é escrita no dia a dia:
+   *   TÍTULO DA SEÇÃO            (linha sem link)
+   *   Nome do produto (detalhe): link
+   *   Nome do produto:           (link na linha de baixo)
+   *   https://...
+   * Link de grupo do WhatsApp vira botão da mensagem final.
+   */
+  function lerLista(texto) {
+    const linhas = texto.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const secoes = []; let atual = null; const extras = [];
+    for (let k = 0; k < linhas.length; k++) {
+      let l = linhas[k];
+      let m = l.match(URL_RE);
+      let nomeLinha = l;
+      if (!m && linhas[k + 1] && /^(https?:\/\/|www\.)\S+$/i.test(linhas[k + 1])) { m = linhas[k + 1].match(URL_RE); k++; }
+      else if (!m) { atual = { titulo: frase(l), produtos: [] }; secoes.push(atual); continue; }
+      const url = limpaUrl(m[1]);
+      nomeLinha = nomeLinha.replace(m[1], "").replace(/[:\s]+$/, "").trim();
+      if (/chat\.whatsapp\.com|wa\.me\//i.test(url)) { extras.push({ texto: tiraEmoji(nomeLinha) || "Entra no nosso grupo 👇", url }); continue; }
+      let nome = nomeLinha, detalhe = "";
+      const par = nome.match(/\(([^)]*)\)/);
+      if (par) { detalhe = par[1].trim(); nome = nome.replace(par[0], "").replace(/\s{2,}/g, " ").trim(); }
+      detalhe = detalhe ? detalhe.charAt(0).toUpperCase() + detalhe.slice(1) : "";
+      if (!atual) { atual = { titulo: "", produtos: [] }; secoes.push(atual); }
+      atual.produtos.push({ nome: tiraEmoji(nome).replace(/[:\s]+$/, ""), detalhe: Array.from(detalhe).slice(0, 80).join(""), foto: "", link: url });
+    }
+    return { secoes: secoes.filter((s) => s.produtos.length), extras };
+  }
+
+  async function colarLista(i) {
+    const caixa = raiz.querySelector(`[data-colar="${i}"]`);
+    const texto = caixa?.value || "";
+    const { secoes, extras } = lerLista(texto);
+    if (!secoes.length) { A.toast("Não achei produtos com link nessa lista."); return; }
+    const s = E.steps[i];
+    const temAlgo = s.secoes.some((x) => x.produtos.some((p) => p.nome.trim() || p.link.trim()));
+    if (temAlgo && !(await A.confirmar("Trocar os produtos?", "Os produtos que já estão aqui serão substituídos pela lista colada.", { sim: "Trocar" }))) return;
+    s.secoes = secoes;
+    for (const x of extras) {
+      if (s.buttons.length >= 3) break;
+      if (!s.buttons.some((b) => b.url === x.url)) s.buttons.push({ title: "Grupo de PROMOS ⭐", kind: "link", url: x.url, next: null });
+      if (!s.rodape.trim()) s.rodape = x.texto;
+    }
+    const n = secoes.reduce((t, x) => t + x.produtos.length, 0);
+    A.toast(`${n} produtos em ${secoes.length} seções. Agora busque as fotos.`);
+  }
+
+  async function buscarFotos(i) {
+    const ps = E.steps[i].secoes.flatMap((x) => x.produtos).filter((p) => p.link.trim() && !p.foto.trim());
+    if (!ps.length) { A.toast("Todos os produtos com link já têm foto."); return; }
+    A.toast("Buscando fotos...");
+    const r = await A.chamarFuncao("ig-produto", { links: ps.map((p) => normUrl(p.link)) });
+    if (!r || r.erro) { A.toast("Não deu pra buscar: " + (r?.erro || "erro")); return; }
+    let achou = 0;
+    for (const p of ps) {
+      const it = (r.itens || []).find((x) => x.link === normUrl(p.link));
+      if (it?.foto) { p.foto = it.foto; achou++; }
+    }
+    const faltam = ps.length - achou;
+    A.toast(`${achou} foto(s) encontrada(s).${faltam ? ` ${faltam} sem foto (a Shopee não deixa buscar): cole o link da foto ou use a biblioteca.` : ""}`);
+  }
+
+  async function fotoDaBiblioteca(i, k, p) {
+    const r = await A.abrirBiblioteca([]);
+    const img = r?.itens?.find((a) => a.tipo === "image");
+    if (!img) { if (r) A.toast("Escolha uma foto (imagem)."); return; }
+    E.steps[i].secoes[k].produtos[p].foto = img.public_url;
+  }
+
+  function renderCarrossel(s, i) {
+    if (!s.secoes?.length) {
+      return `<div style="margin-top:10px"><button type="button" class="btn pequeno" data-act="carrossel-on" data-i="${i}">🛍️ Mandar produtos em carrossel</button>
+        <span class="pequeno">Cada produto vira um cartão com foto e botão "Comprar 🛒".</span></div>`;
+    }
+    const total = s.secoes.reduce((t, x) => t + x.produtos.length, 0);
+    const carrosseis = s.secoes.reduce((t, x) => t + Math.max(1, Math.ceil(x.produtos.length / MAX_CARTOES)), 0);
+    const semFoto = s.secoes.flatMap((x) => x.produtos).filter((p) => p.link.trim() && !p.foto.trim()).length;
+    return `
+      <div class="carrossel-edit">
+        <div class="passo-topo"><span class="rotulo">🛍️ Carrossel de produtos</span>
+          <button type="button" class="btn fantasma pequeno perigo" data-act="carrossel-off" data-i="${i}">Tirar carrossel</button></div>
+        <details class="colar"><summary>📋 Colar uma lista pronta</summary>
+          <textarea class="campo" rows="6" data-colar="${i}" placeholder="ÁRVORE E ENFEITES&#10;Árvore de Natal: https://...&#10;Pisca pisca (peguei branco quente): https://...&#10;&#10;GUIRLANDA&#10;Guirlanda 45cm: https://..."></textarea>
+          <div class="ajuda">Linha sem link = nome da seção. "Nome (detalhe): link" = um produto. O que está entre parênteses vira o detalhe do cartão. Link de grupo do WhatsApp vira botão no final.</div>
+          <button type="button" class="btn pequeno" data-act="colar-lista" data-i="${i}">Transformar em cartões</button>
+        </details>
+        <div class="linha" style="margin:10px 0;flex-wrap:wrap">
+          <span class="pequeno"><b>${total}</b> produto(s), <b>${carrosseis}</b> carrossel(éis) de até 10 cartões${semFoto ? `, <b>${semFoto}</b> sem foto` : ""}.</span>
+          ${semFoto ? `<button type="button" class="btn pequeno" data-act="fotos-buscar" data-i="${i}">📷 Buscar fotos</button>` : ""}
+        </div>
+        ${s.secoes.map((x, k) => `
+          <div class="secao-edit">
+            <div class="linha">
+              <input class="campo" data-path="steps.${i}.secoes.${k}.titulo" value="${esc(x.titulo)}" placeholder="Nome da seção (ex.: Bolinhas e flocos)">
+              ${s.secoes.length > 1 ? `<button type="button" class="btn fantasma pequeno perigo" data-act="secao-del" data-i="${i}" data-k="${k}" title="Apagar seção">×</button>` : ""}
+            </div>
+            ${x.produtos.length > MAX_CARTOES ? `<div class="ajuda">Mais de 10 produtos: vai em ${Math.ceil(x.produtos.length / MAX_CARTOES)} carrosséis seguidos.</div>` : ""}
+            ${x.produtos.map((p, j) => `
+              <div class="produto-edit">
+                <div class="produto-foto">${/^https:/i.test(p.foto) ? `<img src="${esc(p.foto)}" alt="">` : "<span>sem foto</span>"}</div>
+                <div class="produto-campos">
+                  <div class="linha"><input class="campo" data-path="steps.${i}.secoes.${k}.produtos.${j}.nome" value="${esc(p.nome)}" placeholder="Nome do produto">${contador(`steps.${i}.secoes.${k}.produtos.${j}.nome`, 80)}</div>
+                  <div class="linha"><input class="campo" data-path="steps.${i}.secoes.${k}.produtos.${j}.detalhe" value="${esc(p.detalhe)}" placeholder="Detalhe curto (opcional). Vazio = nome da loja">${contador(`steps.${i}.secoes.${k}.produtos.${j}.detalhe`, 80)}</div>
+                  <input class="campo" data-path="steps.${i}.secoes.${k}.produtos.${j}.link" value="${esc(p.link)}" placeholder="Link do produto: https://...">
+                  <div class="linha"><input class="campo" data-path="steps.${i}.secoes.${k}.produtos.${j}.foto" value="${esc(p.foto)}" placeholder="Link da foto: https://... (opcional)">
+                    <button type="button" class="btn fantasma pequeno" data-act="foto-biblioteca" data-i="${i}" data-k="${k}" data-p="${j}" title="Escolher foto da biblioteca">📷</button></div>
+                </div>
+                <div class="produto-acoes">
+                  ${j > 0 ? `<button type="button" class="btn fantasma pequeno" data-act="produto-sobe" data-i="${i}" data-k="${k}" data-p="${j}" title="Subir">↑</button>` : ""}
+                  <button type="button" class="btn fantasma pequeno perigo" data-act="produto-del" data-i="${i}" data-k="${k}" data-p="${j}" title="Apagar produto">×</button>
+                </div>
+              </div>`).join("")}
+            <button type="button" class="btn pequeno" data-act="produto-add" data-i="${i}" data-k="${k}">+ Produto</button>
+          </div>`).join("")}
+        <button type="button" class="btn pequeno" data-act="secao-add" data-i="${i}">+ Seção (outro carrossel)</button>
+        <div class="ajuda">Cada cartão: foto, nome (até 80), detalhe (até 80) e o botão "Comprar 🛒" com o link. No máximo 10 cartões por carrossel; seção maior vira 2 carrosséis seguidos. Com mais de uma seção, o nome da seção chega antes de cada carrossel.</div>
+        <label class="pequeno" style="display:block;margin-top:12px">Mensagem final (leva os botões abaixo, ex.: grupo de promos)</label>
+        <textarea class="campo" rows="2" data-path="steps.${i}.rodape" data-checalink placeholder="Entra no nosso grupo de promos 👇">${esc(s.rodape || "")}</textarea>
+      </div>`;
   }
 
   // ------------------------------------------------------------------
@@ -639,9 +817,9 @@
     <div class="emojis">${EMOJIS.map((x) => `<button type="button" data-emoji="${x}" data-alvo="${alvo}" title="Inserir ${x}">${x}</button>`).join("")}
       <button type="button" class="inserir-nome" data-emoji="{nome}" data-alvo="${alvo}" title="Troca pelo primeiro nome de quem recebe">Inserir nome</button></div>`;
 
-  const contador = (path) => {
+  const contador = (path, max = 20) => {
     const n = chars(getPath(path));
-    return `<span class="contador ${n > 20 ? "estourou" : ""}" data-contador="${path}">${n}/20</span>`;
+    return `<span class="contador ${n > max ? "estourou" : ""}" data-contador="${path}" data-max="${max}">${n}/${max}</span>`;
   };
 
   function renderForm() {
@@ -847,8 +1025,10 @@
       <div class="passo">
         <div class="passo-topo"><span class="rotulo">Mensagem ${i + 2}</span>
           <button type="button" class="btn fantasma pequeno perigo" data-act="passo-del" data-i="${i}">Apagar</button></div>
-        <textarea class="campo" rows="3" data-path="steps.${i}.message" data-checalink placeholder="O que chega depois do toque">${esc(s.message)}</textarea>
+        ${s.secoes?.length ? `<label class="pequeno">Mensagem curta antes do carrossel</label>` : ""}
+        <textarea class="campo" rows="${s.secoes?.length ? 2 : 3}" data-path="steps.${i}.message" data-checalink placeholder="${s.secoes?.length ? "Separei tudo aqui pra você 🎄" : "O que chega depois do toque"}">${esc(s.message)}</textarea>
         ${barraEmojis(`steps.${i}.message`)}
+        ${renderCarrossel(s, i)}
 
         ${s.buttons.map((b, j) => `
           <div class="botao-edit">
@@ -897,6 +1077,7 @@
   // RENDER: prévia ao vivo (mockup de celular)
   // ------------------------------------------------------------------
   function bolha(passo) {
+    if (passo.carrossel?.secoes?.length) return bolhaCarrossel(passo);
     const texto = aplicaNome(passo.message || "", "Ana") || "(mensagem vazia)";
     // Botão sem destino (nem link nem próxima mensagem) NÃO aparece, igual não é enviado
     const botoes = (passo.buttons || []).filter((b) => (b.url && b.url.trim()) || b.check_follow || (b.next !== undefined && b.next !== null && b.next !== "")).slice(0, 3);
@@ -904,6 +1085,29 @@
     if (botoes.length) h += `<div class="botoes-anexados">${botoes.map((b) => `<div class="${b.url ? "lnk" : ""}">${esc(b.title || "Acessar")}</div>`).join("")}</div>`;
     h += `</div>`;
     for (const id of passo.assets || []) h += `<div class="anexo">📎 ${esc(nomesArq[id]?.nome || "arquivo anexado")}</div>`;
+    return h;
+  }
+
+  function bolhaCarrossel(passo) {
+    let h = passo.message?.trim() ? `<div class="balao-grupo"><div class="balao">${esc(aplicaNome(passo.message, "Ana"))}</div></div>` : "";
+    const secoes = passo.carrossel.secoes;
+    const carrosseis = [];
+    for (const s of secoes) {
+      const ps = s.produtos.filter((p) => p.nome || p.link);
+      for (let i = 0; i < ps.length; i += MAX_CARTOES) carrosseis.push({ titulo: s.titulo + (i ? ` (parte ${i / MAX_CARTOES + 1})` : ""), ps: ps.slice(i, i + MAX_CARTOES) });
+    }
+    for (const c of carrosseis) {
+      if (carrosseis.length > 1 && c.titulo) h += `<div class="balao-grupo"><div class="balao">${esc(c.titulo)}</div></div>`;
+      h += `<div class="cel-cartoes">${c.ps.map((p) => `
+        <div class="cel-cartao">
+          <div class="foto">${/^https:/i.test(p.foto) ? `<img src="${esc(p.foto)}" alt="">` : ""}</div>
+          <b>${esc(Array.from(p.nome || "(sem nome)").slice(0, 80).join(""))}</b>
+          <span>${esc(Array.from(p.detalhe || lojaDoLink(p.link)).slice(0, 80).join(""))}</span>
+          <div class="cel-cartao-btn">Comprar 🛒</div>
+        </div>`).join("")}</div>`;
+    }
+    const botoes = (passo.buttons || []).filter((b) => (b.url && b.url.trim()) || (b.next !== undefined && b.next !== null && b.next !== ""));
+    if (botoes.length) h += bolha({ message: passo.rodape || "Mais links 👇", buttons: botoes });
     return h;
   }
 
@@ -954,5 +1158,5 @@
     chat.scrollTop = chat.scrollHeight;
   }
 
-  window.Editor = { abrir, fechar, aberto: () => !!raiz, _montarFlow: montarFlow, _validar: validar };
+  window.Editor = { abrir, fechar, aberto: () => !!raiz, _montarFlow: montarFlow, _validar: validar, _lerLista: lerLista };
 })();

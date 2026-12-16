@@ -25,7 +25,55 @@ export type Passo = {
   delay?: { seconds: number; next: number | string };
   message_variants?: string[];
   auto?: boolean;
+  /** Carrossel de produtos (generic template). Só vai DENTRO da janela (depois de um toque). */
+  carrossel?: { secoes: Secao[] };
+  /** Texto da mensagem que leva os botões do passo, mandada DEPOIS do carrossel. */
+  rodape?: string;
 };
+export type Produto = { nome: string; detalhe?: string; foto?: string; link: string };
+export type Secao = { titulo?: string; produtos: Produto[] };
+
+const MAX_CARTOES = 10;
+const corta = (t: string | undefined, n: number) => Array.from((t ?? "").replace(/\s+/g, " ").trim()).slice(0, n).join("");
+const lojaDoLink = (u: string) =>
+  /shopee|collshp/i.test(u) ? "Shopee" : /meli\.la|mercadoli[bv]re/i.test(u) ? "Mercado Livre" : /amazon|amzn/i.test(u) ? "Amazon" : "";
+
+/** Seções -> carrosséis de até 10 cartões (seção grande vira "parte 2"). Produto sem link fica de fora. */
+export function montarCarrosseis(secoes: Secao[]): { titulo: string; cartoes: Produto[] }[] {
+  const out: { titulo: string; cartoes: Produto[] }[] = [];
+  for (const s of secoes ?? []) {
+    const ps = (s.produtos ?? []).filter((p) => p?.link?.trim() && p?.nome?.trim());
+    for (let i = 0; i < ps.length; i += MAX_CARTOES) {
+      const parte = Math.floor(i / MAX_CARTOES) + 1;
+      out.push({ titulo: (s.titulo ?? "").trim() + (parte > 1 ? ` (parte ${parte})` : ""), cartoes: ps.slice(i, i + MAX_CARTOES) });
+    }
+  }
+  return out;
+}
+
+/** Um carrossel no formato do Instagram (generic template). */
+export function cartoesDoInstagram(cartoes: Produto[]) {
+  return {
+    attachment: {
+      type: "template",
+      payload: {
+        template_type: "generic",
+        elements: cartoes.map((p) => {
+          const url = normalizaUrl(p.link);
+          const el: Record<string, unknown> = {
+            title: corta(p.nome, 80),
+            subtitle: corta(p.detalhe || lojaDoLink(url), 80) || " ",
+            buttons: [{ type: "web_url", url, title: "Comprar 🛒" }],
+          };
+          if (/^https:\/\//i.test(p.foto ?? "")) el.image_url = p.foto!.trim();
+          return el;
+        }),
+      },
+    },
+  };
+}
+
+const pausa = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 export type Automacao = {
   id: string; nome: string; keyword: string; match_any: boolean; active: boolean;
   media_ids: string[]; public_reply: string; public_reply_variants: string[];
@@ -78,11 +126,37 @@ export async function enviarPasso(
   let nome = ctx.nome;
   if (nome === undefined && precisaNome(passo)) nome = (await nomeDoLead(ctx.userId)) ?? null;
   const msg = montarMensagem(auto.id, passo, nome);
+  const naJanela = !!recipient.id; // resposta a comentário NÃO abre a janela
+  const carrosseis = naJanela ? montarCarrosseis(passo.carrossel?.secoes ?? []) : [];
+
+  if (carrosseis.length) {
+    // texto curto -> (título) carrossel -> ... -> mensagem final com os botões do passo
+    let r: Envio = { ok: true };
+    if (msg.text.trim()) r = await enviarMensagem(recipient, { text: msg.text });
+    if (!r.ok) return { ...r, temLink: false };
+    for (const c of carrosseis) {
+      await pausa(700);
+      if (carrosseis.length > 1 && c.titulo) await enviarMensagem(recipient, { text: c.titulo });
+      const rc = await enviarMensagem(recipient, cartoesDoInstagram(c.cartoes));
+      if (!rc.ok) return { ...rc, temLink: false };
+    }
+    if (msg.buttons?.length) {
+      await pausa(700);
+      await enviarComFallback(recipient, { text: aplicaNome(passo.rodape?.trim() || "Mais links 👇", nome), buttons: msg.buttons });
+    }
+    if (passo.delay && temValor(passo.delay.next)) {
+      await db.from("ig_scheduled").insert({
+        ig_user_id: ctx.userId, automation_id: auto.id, step_id: String(passo.delay.next),
+        send_at: new Date(Date.now() + Math.max(5, Number(passo.delay.seconds) || 60) * 1000).toISOString(),
+      });
+    }
+    return { ...r, ok: true, temLink: true };
+  }
+
   const temLink = (msg.buttons ?? []).some((b) => b.type === "web_url");
   const r = await enviarComFallback(recipient, msg);
   if (!r.ok) return { ...r, temLink };
 
-  const naJanela = !!recipient.id; // resposta a comentário NÃO abre a janela
   if (naJanela) {
     for (const assetId of passo.assets ?? []) {
       await new Promise((ok) => setTimeout(ok, 800));

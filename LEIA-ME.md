@@ -232,3 +232,17 @@ do `sql/04_agendamento.sql`.
 
 Toda a cor de destaque mora em `css/app.css`, na variável `--destaque` (logo no topo).
 Troque o valor e o painel inteiro acompanha.
+
+---
+
+## Portfólio (aba "Portfólio" do painel)
+
+O painel tem uma aba pra montar o portfólio de UGC/influência, com prévia ao vivo.
+O link que vai pras marcas é a pasta `portfolio/` do site (ex: `https://SEU_USUARIO.github.io/painel-automacao/portfolio/`).
+
+1. Rode **uma vez** o `sql/05_portfolio.sql` no SQL Editor do Supabase (cria a tabela e o espaço de fotos/vídeos).
+2. Na aba Portfólio, edite e clique em **Salvar**.
+3. Ligue **Publicado** pra que as marcas consigam abrir o link. Desligado, só você (logada) vê.
+4. **PDF** abre a página pronta pra "Salvar como PDF".
+
+Vídeos: até 50 MB cada (exporte em 1080p). Também dá pra colar link de Reels, TikTok ou YouTube.

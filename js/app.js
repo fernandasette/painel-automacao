@@ -46,6 +46,7 @@
     instagram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".6" fill="currentColor"/></svg>',
     sair: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
     grafico: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    portfolio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
     chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/></svg>',
   };
 
@@ -176,6 +177,10 @@
 
   async function sair() {
     if (window.Editor && Editor.aberto() && !(await Editor.fechar())) return;
+    if (window.PortfolioAdmin && PortfolioAdmin.sujo()) {
+      if (!(await confirmar("Sair sem salvar o portfólio?", "Você tem alterações no portfólio que não foram salvas.", { sim: "Sair sem salvar", perigo: true }))) return;
+      PortfolioAdmin.descartar();
+    }
     if (MODO_LOCAL) localStorage.removeItem("login_local");
     else if (sb) { try { await sb.auth.signOut(); } catch { /* ok */ } }
     location.hash = "";
@@ -194,6 +199,7 @@
             <a class="item-menu" href="#/inicio" data-rota="inicio">${ICONES.inicio}Início</a>
             <a class="item-menu" href="#/calendario" data-rota="calendario">${ICONES.calendario}Calendário</a>
             <a class="item-menu" href="#/instagram/automacoes" data-rota="instagram">${ICONES.instagram}Instagram</a>
+            <a class="item-menu" href="#/portfolio" data-rota="portfolio">${ICONES.portfolio}Portfólio</a>
           </nav>
           <div class="rodape">
             <div class="quem" title="${esc(usuarioEmail)}">${esc(usuarioEmail)}</div>
@@ -212,14 +218,27 @@
     const partes = location.hash.replace(/^#\/?/, "").split("/");
     const rota = partes[0] || "inicio";
     $$(".item-menu[data-rota]").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota));
+    $("#pagina").classList.remove("larga");
+    if (rota === "portfolio") return window.PortfolioAdmin ? PortfolioAdmin.abrir($("#pagina")) : null;
     if (rota === "calendario") return telaCalendario();
     if (rota === "instagram") return telaInstagram(partes[1] === "metricas" ? "metricas" : "automacoes");
     return telaInicio();
   }
 
+  let voltandoHash = false;
   window.addEventListener("hashchange", async () => {
+    if (voltandoHash) { voltandoHash = false; return; }
     if (window.Editor && Editor.aberto()) {
       if (!(await Editor.fechar())) return;
+    }
+    // saindo do portfólio com alteração não salva
+    if (window.PortfolioAdmin && PortfolioAdmin.sujo() && !location.hash.startsWith("#/portfolio")) {
+      if (!(await confirmar("Sair sem salvar?", "Você tem alterações no portfólio que não foram salvas.", { sim: "Sair sem salvar", nao: "Voltar e salvar", perigo: true }))) {
+        voltandoHash = true;
+        location.hash = "#/portfolio";
+        return;
+      }
+      PortfolioAdmin.descartar();
     }
     rotear();
   });
@@ -241,6 +260,7 @@
         <a class="btn primario" href="#/instagram/automacoes">${ICONES.chat}<span>Minhas automações</span></a>
         <a class="btn" href="#/instagram/metricas">${ICONES.grafico}<span>Métricas do Instagram</span></a>
         <a class="btn" href="#/calendario">${ICONES.calendario}<span>Calendário</span></a>
+        <a class="btn" href="#/portfolio">${ICONES.portfolio}<span>Meu portfólio</span></a>
       </div>`;
     $$(".atalhos svg").forEach((s) => { s.style.width = "16px"; s.style.height = "16px"; });
 

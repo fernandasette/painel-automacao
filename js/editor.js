@@ -30,6 +30,7 @@
   let sujo = false;      // tem alteração não salva?
   let raiz = null;       // elemento .editor
   let postsCache = null; // posts da conta (ig-media)
+  let topoPosts = [];    // posts escolhidos ao abrir: aparecem primeiro na grade
   let nomesArq = {};     // id do arquivo -> { nome, tipo }
   const linksIgnorados = new Set();
 
@@ -240,7 +241,9 @@
     if (raiz && !(await fechar())) return;
     original = linha || null;
     E = linha ? deLinha(linha) : novoRascunho();
+    topoPosts = [...E.media_ids];
     sujo = false;
+    buscarEscolhidos();
     nomesArq = {};
     raiz = document.createElement("div");
     raiz.className = "editor";
@@ -534,6 +537,26 @@
     const r = await A.chamarFuncao("ig-media");
     postsCache = r && r.conectado ? { posts: r.posts || [] } : { erro: r?.erro || "Não deu pra ler os posts." };
     if (raiz) renderForm();
+    buscarEscolhidos();
+  }
+
+  // Posts escolhidos que não estão entre os 30 mais recentes (ex.: post antigo): busca um por um
+  const jaPedidos = new Set();
+  const naoAchados = new Set(); // escolhidos que o Instagram não devolveu (post apagado?)
+  async function buscarEscolhidos() {
+    if (!postsCache?.posts || !E) return;
+    const tem = new Set(postsCache.posts.map((p) => p.id));
+    const faltam = E.media_ids.filter((id) => !tem.has(id) && !jaPedidos.has(id));
+    if (!faltam.length) return;
+    faltam.forEach((id) => jaPedidos.add(id));
+    const r = await A.chamarFuncao("ig-media", { ids: faltam });
+    const veio = new Set((r?.posts || []).map((p) => p.id));
+    faltam.filter((id) => !veio.has(id)).forEach((id) => naoAchados.add(id));
+    if (!postsCache?.posts) return;
+    if (!r?.posts?.length) { if (raiz) renderForm(); return; }
+    const ja = new Set(postsCache.posts.map((p) => p.id));
+    postsCache.posts.push(...r.posts.filter((p) => !ja.has(p.id)));
+    if (raiz) renderForm();
   }
 
   async function escolherArquivos() {
@@ -702,12 +725,19 @@
         ${postsCache.erro !== "local" ? ' <button type="button" class="btn pequeno" data-act="posts-carregar">Tentar de novo</button>' : ""}</div></div>`;
     }
     if (!postsCache.posts.length) return `<p class="pequeno">Nenhum post encontrado. Vazio = vale pra todos os posts.</p>`;
+    // os que já vinham escolhidos ao abrir ficam primeiro (ordem fixa: clicar não faz o post pular)
+    const ordem = (p) => { const i = topoPosts.indexOf(p.id); return i < 0 ? Infinity : i; };
+    const lista = postsCache.posts.map((p, i) => [p, i]).sort((a, b) => ordem(a[0]) - ordem(b[0]) || a[1] - b[1]).map((x) => x[0]);
+    const fora = E.media_ids.filter((id) => !postsCache.posts.some((p) => p.id === id));
+    const sumidos = fora.filter((id) => naoAchados.has(id)).length;
+    const carregandoEscolhidos = fora.length > sumidos;
     return `
-      <div class="posts">${postsCache.posts.map((p) => `
+      ${E.media_ids.length ? `<div class="ajuda" style="margin:0 0 8px"><b>${E.media_ids.length} post(s) escolhido(s)</b>, aparecem primeiro, com borda azul.${carregandoEscolhidos ? " Buscando post antigo..." : ""}${sumidos ? ` ${sumidos} não foi encontrado no Instagram (post apagado ou arquivado?).` : ""}</div>` : ""}
+      <div class="posts">${lista.map((p) => `
         <button type="button" class="post ${E.media_ids.includes(p.id) ? "ativo" : ""}" data-act="post" data-id="${esc(p.id)}" title="${esc(p.legenda)}">
           ${p.miniatura ? `<img src="${esc(p.miniatura)}" alt="" loading="lazy">` : ""}<span class="tipo">${esc(p.tipo)}</span></button>`).join("")}
       </div>
-      <div class="ajuda">${E.media_ids.length ? `${E.media_ids.length} post(s) escolhido(s).` : "Nenhum escolhido = vale pra todos os posts."}</div>`;
+      ${E.media_ids.length ? "" : `<div class="ajuda">Nenhum escolhido = vale pra todos os posts.</div>`}`;
   }
 
   function renderResposta() {

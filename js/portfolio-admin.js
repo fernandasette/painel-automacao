@@ -680,7 +680,7 @@
             </div>
             <span class="pequeno">Prévia ao vivo${idiomaEd === "en" ? " · em inglês" : ""}</span>
           </div>
-          <div class="pf-moldura ${modo}" id="pf-moldura"><iframe id="pf-iframe" title="Prévia do portfólio" src="portfolio/?previa=1&v=2"></iframe></div>
+          <div class="pf-moldura ${modo}" id="pf-moldura"><iframe id="pf-iframe" title="Prévia do portfólio" src="portfolio/?previa=1&v=5"></iframe></div>
         </div>
       </div>`;
     raiz = pag;

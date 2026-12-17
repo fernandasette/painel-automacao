@@ -285,8 +285,8 @@
       { k: "capa.botao", r: "Texto do botão principal", t: "txt", ph: "Quero criar com você" },
       { k: "capa.botaoTopo", r: "Texto do botão do menu", t: "txt", ph: "Trabalhe comigo" },
     ] },
-    { id: "numeros", titulo: "Números (contadores)", ir: "inicio", ocultavel: true, desc: "As caixinhas embaixo da capa. Os números contam do zero quando a página abre.",
-      lista: { k: "numeros", item: "número", rotulo: (x) => [x.valor, x.rotulo].filter(Boolean).join(" ") || "Novo número", status: (x) => (x.valor ? "" : "sem número"), novo: () => ({ valor: "", rotulo: "", rotulo_en: "" }), campos: [
+    { id: "numeros", titulo: "Números (contadores)", ir: "inicio", ocultavel: true, desc: "As caixinhas embaixo da capa. Os números contam do zero quando a página abre. Use o botãozinho de cada uma pra mostrar ou esconder.",
+      lista: { k: "numeros", alternavel: true, item: "número", rotulo: (x) => [x.valor, x.rotulo].filter(Boolean).join(" ") || "Novo número", status: (x) => (x.valor ? "" : "sem número"), novo: () => ({ valor: "", rotulo: "", rotulo_en: "" }), campos: [
         { k: "valor", r: "Número", t: "txt", ph: "100+, 1,3M, 3...", fixo: true, meia: true, a: "Sem número, a caixinha não aparece na página." }, { k: "rotulo", r: "O que é", t: "txt", ph: "vídeos gravados", meia: true },
       ] } },
     { id: "sobre", titulo: "Sobre mim", ir: "sobre", ocultavel: true, campos: [
@@ -443,8 +443,10 @@
     const st = L.status ? L.status(x) : "";
     const corpo = L.campos.map((c) => htmlCampo(c, base)).join("");
     if (idiomaEd === "en" && !corpo) return "";
-    return `<details class="pf-item" data-item="${base}" ${aberto ? "open" : ""}>
+    const alterna = L.alternavel && idiomaEd !== "en";
+    return `<details class="pf-item ${alterna && x.oculto ? "oculta" : ""}" data-item="${base}" ${aberto ? "open" : ""}>
       <summary><span class="pf-item-nome">${esc(L.rotulo(x))}</span>${st && idiomaEd !== "en" ? `<span class="chip">${esc(st)}</span>` : ""}
+        ${alterna ? `<label class="interruptor pf-mostrar" title="Mostrar na página"><input type="checkbox" data-ocultar-item="${base}" ${x.oculto ? "" : "checked"}><span class="trilho"></span></label>` : ""}
         ${idiomaEd === "en" ? "" : `<span class="pf-item-acoes">
           <button type="button" class="btn pequeno fantasma" data-mover="${base}" data-dir="-1" title="Subir">↑</button>
           <button type="button" class="btn pequeno fantasma" data-mover="${base}" data-dir="1" title="Descer">↓</button>
@@ -680,7 +682,7 @@
             </div>
             <span class="pequeno">Prévia ao vivo${idiomaEd === "en" ? " · em inglês" : ""}</span>
           </div>
-          <div class="pf-moldura ${modo}" id="pf-moldura"><iframe id="pf-iframe" title="Prévia do portfólio" src="portfolio/?previa=1&v=5"></iframe></div>
+          <div class="pf-moldura ${modo}" id="pf-moldura"><iframe id="pf-iframe" title="Prévia do portfólio" src="portfolio/?previa=1&v=6"></iframe></div>
         </div>
       </div>`;
     raiz = pag;
@@ -799,6 +801,11 @@
         el.closest(".pf-sec").classList.toggle("oculta", !el.checked);
         mudou();
         return;
+      }
+      if (el.dataset.ocultarItem) {
+        por(el.dataset.ocultarItem + ".oculto", !el.checked);
+        el.closest(".pf-item").classList.toggle("oculta", !el.checked);
+        return mudou();
       }
       if (el.dataset.redeOn !== undefined) {
         D.redesOcultas = D.redesOcultas || {};

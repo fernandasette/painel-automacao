@@ -368,7 +368,7 @@
       </section>`;
 
     // --- números (contadores logo abaixo da capa) ---
-    const nums = lista("numeros").filter((x) => tem(x.valor) || (PREVIA && tem(x.rotulo)));
+    const nums = lista("numeros").filter((x) => !x.oculto && (tem(x.valor) || (PREVIA && tem(x.rotulo))));
     const numerosHtml = visivel("numeros") && nums.length ? `
       <section class="numeros" aria-label="Números">
         ${nums.map((x) => `<div class="numero"><b data-contar="${esc(numero(x.valor))}">${t(numero(x.valor), "00")}</b><span>${esc(tr(x, "rotulo"))}</span></div>`).join("")}

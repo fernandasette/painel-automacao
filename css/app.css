@@ -503,3 +503,5 @@ textarea.campo.alto { min-height: 200px; }
 .pf-ordem-item span { flex: 1; font-size: 14px; font-weight: 600; }
 .pf-ordem-item .btn[disabled] { opacity: .3; }
 .pf-redes-on { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 10px; }
+.pf-item.oculta .pf-item-nome { opacity: .45; text-decoration: line-through; }
+.pf-item summary .pf-mostrar { margin-left: auto; }

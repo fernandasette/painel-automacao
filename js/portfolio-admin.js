@@ -298,16 +298,16 @@
       { k: "capa.cidade", r: "Destaque 2 (onde você mora)", t: "txt", ph: "Belo Horizonte, MG · Brasil" },
       { k: "sobreResultados", r: "Caixa de resultado (opcional)", t: "area", a: "Um resultado forte em destaque (case, números de venda...)." },
     ] },
-    { id: "marcas", titulo: "Marcas (faixa de logos)", ir: "marcas", ocultavel: true, desc: "A faixa que corre de lado. Sem logo, aparece o nome.", custom: () => htmlLogosEmLote(), campos: [
+    { id: "marcas", titulo: "Marcas (faixa de logos)", ir: "marcas", ocultavel: true, desc: "A faixa que corre de lado, com as logos em círculo. Sem logo, aparece o nome.", custom: () => htmlLogosEmLote(), campos: [
       { k: "marcasTitulo", r: "Título", t: "txt", ph: "Marcas que confiam no meu trabalho" },
     ], lista: { k: "marcas", item: "marca", rotulo: (x) => x.nome || "Nova marca", status: (x) => (x.logo ? "" : "sem logo"), novo: () => ({ nome: "", logo: "" }), campos: [
-      { k: "nome", r: "Nome", t: "txt", fixo: true }, { k: "logo", r: "Logo (PNG sem fundo fica melhor)", t: "img" },
+      { k: "nome", r: "Nome", t: "txt", fixo: true }, { k: "logo", r: "Logo", t: "img", a: "Ao enviar, você corta no círculo. Fica 1080×1080." },
     ] } },
     { id: "destaques", titulo: "Destaques", ir: "destaques", ocultavel: true, desc: "Mostra os conteúdos marcados com “Mostrar nos destaques”, com o resultado em letra grande.", campos: [
       { k: "destaquesTitulo", r: "Título", t: "txt", ph: "Conteúdos que *performaram*", a: DICA_DESTAQUE },
       { k: "destaquesTexto", r: "Texto de apoio", t: "txt" },
     ] },
-    { id: "trabalhos", titulo: "Conteúdos (categorias)", ir: "trabalhos", ocultavel: true, desc: "Seus vídeos e fotos, separados por categoria. Só aparecem na página os que têm vídeo, foto ou link.", custom: () => (idiomaEd === "en" ? htmlTermos(distintos(D.trabalhos, "categoria"), "Nome das categorias em inglês") : htmlEnvioEmLote()), campos: [
+    { id: "trabalhos", titulo: "Conteúdos (categorias)", ir: "trabalhos", ocultavel: true, desc: "Seus vídeos e fotos, separados por categoria. Só aparecem na página os que têm vídeo, foto ou link.", custom: () => (idiomaEd === "en" ? htmlTermos(categoriasOrdenadas(), "Nome das categorias em inglês") : htmlOrdemCategorias() + htmlEnvioEmLote()), campos: [
       { k: "trabalhosTitulo", r: "Título", t: "txt", ph: "Que tipo de conteúdo *você precisa?*", a: DICA_DESTAQUE },
       { k: "trabalhosTexto", r: "Dica embaixo das categorias", t: "txt", ph: "Clique na categoria para ver os conteúdos. Deslize para o lado ou use as setinhas para ver mais." },
     ], lista: { k: "trabalhos", item: "conteúdo", agrupar: "categoria", rotulo: (x) => [x.marca, x.titulo].filter(Boolean).join(" · ") || "Novo conteúdo", status: (x) => (x.url || x.capa ? "" : "sem vídeo"), novo: () => T(ultimaCategoria(), ""), campos: [
@@ -325,6 +325,7 @@
       { k: "itens", r: "Etiquetas", t: "txt", a: "Separe por vírgula." }, { k: "selo", r: "Selo", t: "txt", ph: "Mais pedido", a: "Deixe vazio pra não ter selo." },
     ] } },
     { id: "metricas", titulo: "Métricas e público", ir: "metricas", ocultavel: true, desc: "Seus números nas redes. O botão puxa do Instagram; TikTok e YouTube você preenche.",
+      custom: () => htmlRedesLigadas(),
       extra: () => `<button class="btn pequeno primario" type="button" data-puxar-ig>Puxar do Instagram</button>
         <div class="ajuda" style="margin-top:6px">Atualiza seguidores, alcance, visualizações e interações dos últimos 30 dias e o público (gênero, idade e cidades).</div>`,
       campos: [
@@ -424,6 +425,7 @@
           <div class="pf-arquivo-acoes">
             <label class="btn pequeno">${c.t === "img" ? "Enviar foto" : "Enviar vídeo ou foto"}
               <input type="file" hidden data-up="${k}" data-tipo="${c.t}" accept="${c.t === "img" ? "image/*" : "video/*,image/*"}"></label>
+            ${u && /\.logo$/.test(k) ? `<button class="btn pequeno" type="button" data-cortar="${k}">Cortar</button>` : ""}
             ${u ? `<button class="btn pequeno fantasma perigo" type="button" data-limpar="${k}">Remover</button>` : ""}
             <input class="campo" id="${id}" data-k="${k}" data-redesenhar value="${/^data:/.test(u) ? "" : esc(u)}" placeholder="${c.t === "img" ? "ou cole o link da imagem" : "ou cole o link (Reels, TikTok, YouTube)"}">
           </div>
@@ -459,7 +461,9 @@
     if (L.agrupar) {
       const grupos = {};
       itens.forEach((x, i) => { const g = (x[L.agrupar] || "").trim() || "Sem categoria"; (grupos[g] = grupos[g] || []).push([x, i]); });
-      corpo = Object.entries(grupos).map(([g, xs]) => {
+      const ordem = L.k === "trabalhos" ? categoriasOrdenadas() : [];
+      const pos = (g) => { const i = ordem.indexOf(g); return i < 0 ? 1e6 : i; };
+      corpo = Object.entries(grupos).sort((a, b) => pos(a[0]) - pos(b[0])).map(([g, xs]) => {
         const h = xs.map(([x, i]) => htmlItem(L, x, i, i === abrirIndice)).join("");
         return h ? `<div class="pf-grupo-lista"><div class="pf-grupo-nome">${esc(g)} <span>${xs.length}</span></div>${h}</div>` : "";
       }).join("");
@@ -524,13 +528,43 @@
 
   function htmlLogosEmLote() {
     if (idiomaEd === "en") return "";
+    const comLogo = (D.marcas || []).filter((m) => m.logo).length;
     return `<div class="pf-lote">
       <b>Enviar várias logos de uma vez</b>
       <div class="linha" style="margin-top:8px">
         <label class="btn pequeno primario">Escolher logos<input type="file" hidden multiple accept="image/*" id="pf-logos-arq"></label>
+        ${comLogo ? `<button class="btn pequeno" type="button" data-ajustar-logos>Ajustar as ${comLogo} logos no círculo</button>` : ""}
       </div>
-      <div class="ajuda">Dê às imagens o nome da marca (ex: <b>Ruby Rose.png</b>). Se a marca já está na lista, a logo vai pra ela; se não, vira uma marca nova.</div>
+      <div class="ajuda">Dê às imagens o nome da marca (ex: <b>Ruby Rose.png</b>). Se a marca já está na lista, a logo vai pra ela; se não, vira uma marca nova. Cada logo abre pra você cortar no círculo (1080×1080).</div>
     </div>`;
+  }
+
+  /** Categorias na ordem escolhida (as novas vão pro fim). */
+  function categoriasOrdenadas() {
+    const existentes = distintos(D.trabalhos, "categoria");
+    const ordem = (D.ordemCategorias || []).filter((c) => existentes.includes(c));
+    return [...ordem, ...existentes.filter((c) => !ordem.includes(c))];
+  }
+
+  function htmlOrdemCategorias() {
+    const cats = categoriasOrdenadas();
+    if (cats.length < 2) return "";
+    return `<div class="pf-lote">
+      <b>Ordem das categorias na página</b>
+      <div class="pf-ordem">${cats.map((c, i) => `<div class="pf-ordem-item"><span>${i + 1}. ${esc(c)}</span>
+        <button type="button" class="btn pequeno fantasma" data-ordem-cat="${i}" data-dir="-1" title="Subir" ${i ? "" : "disabled"}>↑</button>
+        <button type="button" class="btn pequeno fantasma" data-ordem-cat="${i}" data-dir="1" title="Descer" ${i < cats.length - 1 ? "" : "disabled"}>↓</button></div>`).join("")}</div>
+    </div>`;
+  }
+
+  function htmlRedesLigadas() {
+    if (idiomaEd === "en") return "";
+    const redes = [...new Set((D.metricas || []).map((x) => (x.rede || "").trim() || "Instagram"))];
+    if (!redes.length) return "";
+    const off = D.redesOcultas || {};
+    return `<div class="pf-lote"><b>Redes que aparecem na página</b>
+      <div class="pf-redes-on">${redes.map((r) => `<label class="interruptor"><input type="checkbox" data-rede-on="${esc(r)}" ${off[r] ? "" : "checked"}><span class="trilho"></span><span class="txt"><b>${esc(r)}</b></span></label>`).join("")}</div>
+      <div class="ajuda">Desligada, a rede some da página, mas os números continuam guardados aqui.</div></div>`;
   }
 
   /** Dicionário de tradução (categorias, abas de pacotes). */
@@ -766,6 +800,11 @@
         mudou();
         return;
       }
+      if (el.dataset.redeOn !== undefined) {
+        D.redesOcultas = D.redesOcultas || {};
+        if (el.checked) delete D.redesOcultas[el.dataset.redeOn]; else D.redesOcultas[el.dataset.redeOn] = true;
+        return mudou();
+      }
       if (el.dataset.up) return enviarCampo(el);
       if (el.id === "pf-lote-arq") return enviarLote(el);
       if (el.id === "pf-logos-arq") return enviarLogos(el);
@@ -835,6 +874,16 @@
         return mudou();
       }
       if (b.hasAttribute("data-puxar-ig")) return puxarInstagram(b);
+      if (b.dataset.ordemCat !== undefined) {
+        const cats = categoriasOrdenadas(), i = Number(b.dataset.ordemCat), j = i + Number(b.dataset.dir);
+        if (j < 0 || j >= cats.length) return;
+        [cats[i], cats[j]] = [cats[j], cats[i]];
+        D.ordemCategorias = cats;
+        redesenharSecao("trabalhos");
+        return mudou();
+      }
+      if (b.dataset.cortar) return cortarExistente(b.dataset.cortar);
+      if (b.hasAttribute("data-ajustar-logos")) return ajustarTodasLogos();
     });
     // abrir uma seção rola a prévia até ela
     form.addEventListener("toggle", (e) => {
@@ -948,10 +997,16 @@
     const file = input.files[0];
     if (!file) return;
     const k = input.dataset.up;
+    let arquivo = file;
+    if (/\.logo$/.test(k)) {
+      arquivo = await recortarRedondo(file, "Cortar a logo");
+      input.value = "";
+      if (!arquivo) return;
+    }
     const btn = input.closest(".btn");
     btn.classList.add("enviando");
     A().toast(file.type.startsWith("video/") ? "Enviando vídeo... pode levar um minutinho" : "Enviando foto...");
-    const r = await enviarArquivo(file, /\.logo$/.test(k) ? 600 : 1800);
+    const r = await enviarArquivo(arquivo, /\.logo$/.test(k) ? LADO_LOGO : 1800);
     btn.classList.remove("enviando");
     if (!r) return;
     por(k, r.url);
@@ -984,10 +1039,14 @@
     if (!arquivos.length) return;
     const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
     let feitos = 0, novas = 0;
-    for (const f of arquivos) {
+    input.value = "";
+    for (const [n, f] of arquivos.entries()) {
+      const cortada = await recortarRedondo(f, `Logo ${n + 1} de ${arquivos.length}: ${f.name.replace(/\.[^.]+$/, "")}`, { lote: arquivos.length > 1 });
+      if (cortada === "parar") break;
+      if (!cortada) continue;
       A().toast(`Enviando logo ${++feitos} de ${arquivos.length}...`, 60000);
-      const r = await enviarArquivo(f, 600);
-      if (!r) continue;
+      const r = await enviarArquivo(cortada, LADO_LOGO);
+      if (!r) { feitos--; continue; }
       const nome = f.name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").replace(/\s*[-(]?\s*logo\s*\)?\s*/i, " ").trim();
       const existente = (D.marcas || []).find((m) => norm(m.nome) && norm(m.nome) === norm(nome));
       if (existente) existente.logo = r.url;
@@ -997,6 +1056,146 @@
     document.querySelectorAll(".toast").forEach((t) => t.remove());
     redesenharSecao("marcas");
     A().toast(`Pronto ✓ ${feitos - novas} logo(s) em marcas que já estavam na lista${novas ? `, ${novas} marca(s) nova(s)` : ""}.`, 5000);
+  }
+
+  // ------------------------------------------------------------------
+  // LOGOS REDONDAS (corte 1080×1080)
+  // ------------------------------------------------------------------
+  const LADO_LOGO = 1080;
+
+  function carregarImagem(fonte) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = rej;
+      if (fonte instanceof Blob) img.src = URL.createObjectURL(fonte);
+      else if (/^data:/.test(fonte)) img.src = fonte;
+      else { img.crossOrigin = "anonymous"; img.src = fonte + (fonte.includes("?") ? "&" : "?") + "corte=" + Date.now(); }
+    });
+  }
+
+  /** Cor do cantinho da imagem (pra prints com fundo colorido); transparente vira branco. */
+  function corDoCanto(img) {
+    try {
+      const c = document.createElement("canvas"); c.width = c.height = 1;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, 4, 4, 0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return a < 250 ? "#ffffff" : "#" + [r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("");
+    } catch { return "#ffffff"; }
+  }
+
+  /**
+   * Abre o corte redondo. Devolve um File jpeg 1080×1080, null (cancelou/pulou)
+   * ou "parar" (no lote, quando ela quer parar tudo).
+   */
+  async function recortarRedondo(fonte, titulo, { lote = false } = {}) {
+    let img;
+    try { img = await carregarImagem(fonte); }
+    catch { A().toast("Não deu pra abrir essa imagem pra cortar. Envie o arquivo de novo.", 4500); return null; }
+    const S = LADO_LOGO, W = img.naturalWidth, H = img.naturalHeight;
+    const caber = S / Math.hypot(W, H);        // logo inteira dentro do círculo
+    const cobrir = Math.max(S / W, S / H);     // preenche o círculo todo
+    const zoomMax = Math.max(6, (cobrir / caber) * 2);
+    let zoom = 1, dx = 0, dy = 0, fundo = corDoCanto(img);
+    const pintar = (ctx, guia) => {
+      ctx.fillStyle = fundo; ctx.fillRect(0, 0, S, S);
+      const k = caber * zoom, w = W * k, h = H * k;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, S / 2 - w / 2 + dx, S / 2 - h / 2 + dy, w, h);
+      if (!guia) return;
+      ctx.save();
+      ctx.fillStyle = "rgba(25, 20, 21, .6)";
+      ctx.beginPath(); ctx.rect(0, 0, S, S); ctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); ctx.fill("evenodd");
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(S / 2, S / 2, S / 2 - 3, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    };
+    const r = await A().modal(`<h2>${esc(titulo)}</h2>
+      <p class="sub" style="margin-top:6px">Arraste a imagem pra posicionar e use o zoom. O que fica dentro do círculo é o que aparece no site.</p>
+      <div class="pf-corte"><canvas width="${S}" height="${S}"></canvas></div>
+      <div class="pf-corte-ctrl">
+        <label class="pf-corte-zoom"><span>Zoom</span><input type="range" min="0.3" max="${zoomMax.toFixed(2)}" step="0.01" value="1"></label>
+        <div class="linha">
+          <button class="btn pequeno" type="button" data-encaixe="caber">Logo inteira</button>
+          <button class="btn pequeno" type="button" data-encaixe="cobrir">Preencher o círculo</button>
+          <label class="pf-corte-fundo">Fundo <input type="color" value="${fundo}"></label>
+        </div>
+      </div>
+      <div class="acoes">
+        ${lote ? `<button class="btn fantasma" data-acao="fim:parar">Parar</button><button class="btn" data-acao="fim:pular">Pular esta</button>` : `<button class="btn" data-acao="fim:nao">Cancelar</button>`}
+        <button class="btn primario" data-acao="fim:ok">Usar assim</button>
+      </div>`, {
+      aoAbrir: (el) => {
+        const cv = el.querySelector("canvas"), ctx = cv.getContext("2d");
+        const faixa = el.querySelector("input[type=range]");
+        const redesenhar = () => pintar(ctx, true);
+        const porZoom = (z) => { zoom = Math.min(zoomMax, Math.max(0.3, z)); faixa.value = zoom; redesenhar(); };
+        faixa.addEventListener("input", () => porZoom(Number(faixa.value)));
+        el.querySelector("input[type=color]").addEventListener("input", (e) => { fundo = e.target.value; redesenhar(); });
+        el.querySelectorAll("[data-encaixe]").forEach((b) => b.addEventListener("click", () => {
+          dx = dy = 0; porZoom(b.dataset.encaixe === "cobrir" ? cobrir / caber : 1);
+        }));
+        let arrasto = null;
+        cv.addEventListener("pointerdown", (e) => { arrasto = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+        cv.addEventListener("pointermove", (e) => {
+          if (!arrasto) return;
+          const f = S / cv.getBoundingClientRect().width;
+          dx += (e.clientX - arrasto.x) * f; dy += (e.clientY - arrasto.y) * f;
+          arrasto = { x: e.clientX, y: e.clientY };
+          redesenhar();
+        });
+        const soltar = (e) => { arrasto = null; e.stopPropagation(); };
+        cv.addEventListener("pointerup", soltar);
+        cv.addEventListener("pointercancel", soltar);
+        cv.addEventListener("click", (e) => e.stopPropagation());
+        cv.addEventListener("wheel", (e) => { e.preventDefault(); porZoom(zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06)); }, { passive: false });
+        redesenhar();
+      },
+    });
+    if (r === "parar") return "parar";
+    if (r !== "ok") return null;
+    const out = document.createElement("canvas");
+    out.width = out.height = S;
+    pintar(out.getContext("2d"), false);
+    const blob = await new Promise((res) => out.toBlob(res, "image/jpeg", 0.92));
+    return blob ? new File([blob], "logo.jpg", { type: "image/jpeg" }) : null;
+  }
+
+  /** "Cortar" numa logo que já está no portfólio. */
+  async function cortarExistente(k) {
+    const u = pegar(k);
+    if (!u) return;
+    const f = await recortarRedondo(u, "Cortar a logo");
+    if (!f || f === "parar") return;
+    A().toast("Enviando logo...", 60000);
+    const r = await enviarArquivo(f, LADO_LOGO);
+    document.querySelectorAll(".toast").forEach((t) => t.remove());
+    if (!r) return;
+    por(k, r.url);
+    redesenharSecao(secaoDaLista(k.split(".")[0]));
+    mudou();
+    A().toast("Logo ajustada ✓ (salve pra valer na página)");
+  }
+
+  /** Passa por todas as logos das marcas, uma por uma, pra deixar todas no mesmo padrão. */
+  async function ajustarTodasLogos() {
+    const lista = (D.marcas || []).filter((m) => m.logo);
+    let feitas = 0;
+    for (const [n, m] of lista.entries()) {
+      const f = await recortarRedondo(m.logo, `Logo ${n + 1} de ${lista.length}: ${m.nome || "sem nome"}`, { lote: true });
+      if (f === "parar") break;
+      if (!f) continue;
+      A().toast("Enviando logo...", 60000);
+      const r = await enviarArquivo(f, LADO_LOGO);
+      document.querySelectorAll(".toast").forEach((t) => t.remove());
+      if (!r) continue;
+      m.logo = r.url;
+      feitas++;
+      mudou();
+    }
+    redesenharSecao("marcas");
+    if (feitas) A().toast(`${feitas} logo(s) ajustada(s) ✓ Salve pra valer na página.`, 5000);
   }
 
   // ------------------------------------------------------------------

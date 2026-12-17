@@ -301,7 +301,8 @@
     const etapas = lista("etapas").filter((x) => tem(x.titulo));
     const marcas = lista("marcas").filter((x) => tem(x.nome) || tem(x.logo));
     const pacotes = lista("pacotes").filter((x) => tem(x.nome) || tem(x.preco));
-    const mets = lista("metricas").filter((x) => tem(x.valor) || (PREVIA && tem(x.rotulo)));
+    const redesOff = D.redesOcultas || {};
+    const mets = lista("metricas").filter((x) => (tem(x.valor) || (PREVIA && tem(x.rotulo))) && !redesOff[tem(x.rede) ? x.rede.trim() : "Instagram"]);
     const idades = (pub.idades || []).filter((x) => tem(x.faixa) && Number(x.pct) > 0);
     const mulheres = Number(pub.mulheres) || 0, homens = Number(pub.homens) || 0;
     const temPublico = mulheres || homens || idades.length || tem(pub.cidades) || tem(tr(pub, "texto"));
@@ -431,6 +432,10 @@
       if (!g) cats.push((g = { nome: c, id: "cat-" + slug(c), itens: [] }));
       g.itens.push(x);
     }
+    // ordem escolhida no painel; as que não estão na lista vão pro fim
+    const ordemCat = (D.ordemCategorias || []).map((s) => String(s).trim());
+    const posCat = (n) => { const i = ordemCat.indexOf(n); return i < 0 ? 1e6 : i; };
+    cats.sort((a, b) => posCat(a.nome) - posCat(b.nome));
     const cartaoTrabalho = (x) => `
       <article class="trabalho">
         ${midia(x)}
@@ -504,10 +509,10 @@
           ${tem(tr(pub, "texto")) ? `<p class="publico-texto">${esc(tr(pub, "texto"))}</p>` : ""}
           <div class="publico-grade">
             ${mulheres || homens ? `<div class="cartao-p"><h3>${ui("genero")}</h3>
-              <div class="genero-barra"><span style="width:${(mulheres / (mulheres + homens || 1)) * 100}%"></span></div>
-              <div class="genero-leg"><div><b>${numero(mulheres)}%</b> ${ui("mulheres")}</div><div><b>${numero(homens)}%</b> ${ui("homens")}</div></div></div>` : ""}
+              <div class="genero-barra"><span data-barra="${(mulheres / (mulheres + homens || 1)) * 100}%" style="width:${(mulheres / (mulheres + homens || 1)) * 100}%"></span></div>
+              <div class="genero-leg"><div><b data-contar="${numero(mulheres)}%">${numero(mulheres)}%</b> ${ui("mulheres")}</div><div><b data-contar="${numero(homens)}%">${numero(homens)}%</b> ${ui("homens")}</div></div></div>` : ""}
             ${idades.length ? `<div class="cartao-p"><h3>${ui("idade")}</h3><div class="idades">${idades.map((x) =>
-              `<div class="idade"><span>${esc(x.faixa)}</span><div class="idade-trilho"><i style="width:${(Number(x.pct) / maxIdade) * 100}%"></i></div><b>${numero(Number(x.pct))}%</b></div>`).join("")}</div></div>` : ""}
+              `<div class="idade"><span>${esc(x.faixa)}</span><div class="idade-trilho"><i data-barra="${(Number(x.pct) / maxIdade) * 100}%" style="width:${(Number(x.pct) / maxIdade) * 100}%"></i></div><b data-contar="${numero(Number(x.pct))}%">${numero(Number(x.pct))}%</b></div>`).join("")}</div></div>` : ""}
             ${tem(pub.cidades) ? `<div class="cartao-p"><h3>${ui("cidades")}</h3><ol class="cidades">${virgulas(pub.cidades).map((c) => `<li>${esc(c)}</li>`).join("")}</ol></div>` : ""}
           </div>
         </div>` : ""}
@@ -771,9 +776,13 @@
       const obs = new IntersectionObserver((ents) => ents.forEach((en) => {
         if (!en.isIntersecting) return;
         obs.unobserve(en.target);
-        contar(en.target);
+        const barra = en.target._barra;
+        if (barra) { void barra.offsetWidth; barra.style.width = barra.dataset.barra; }
+        else contar(en.target);
       }), { threshold: 0.4 });
       raiz.querySelectorAll("[data-contar]").forEach((el) => { if (/\d/.test(el.dataset.contar)) { el.textContent = zerado(el.dataset.contar); obs.observe(el); } });
+      // barrinhas crescem do zero, no mesmo ritmo dos números
+      raiz.querySelectorAll("[data-barra]").forEach((el) => { el.style.width = "0"; el.classList.add("cresce"); el.parentElement._barra = el; obs.observe(el.parentElement); });
     }
     primeiroDesenho = false;
     // entrada suave das seções

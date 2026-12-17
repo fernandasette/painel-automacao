@@ -488,3 +488,18 @@ textarea.campo.alto { min-height: 200px; }
 .pf-en { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 1px 6px; border-radius: 99px; background: var(--destaque); color: #fff; vertical-align: 1px; margin-left: 4px; }
 .ajuda.pf-pt { color: var(--texto-3); font-style: italic; }
 .pf-termos .linha { align-items: center; }
+/* Portfólio: corte redondo das logos, ordem das categorias, redes ligadas */
+.pf-corte { margin: 14px auto 10px; width: min(320px, 72vw); aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: #2a2526; }
+.pf-corte canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.pf-corte canvas:active { cursor: grabbing; }
+.pf-corte-ctrl { display: grid; gap: 10px; }
+.pf-corte-zoom { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; }
+.pf-corte-zoom input { flex: 1; accent-color: var(--destaque); }
+.pf-corte-ctrl .linha { flex-wrap: wrap; align-items: center; gap: 8px; }
+.pf-corte-fundo { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-left: auto; }
+.pf-corte-fundo input { width: 34px; height: 28px; border: 0; padding: 0; background: none; cursor: pointer; }
+.pf-ordem { display: grid; gap: 4px; margin-top: 8px; }
+.pf-ordem-item { display: flex; align-items: center; gap: 4px; background: var(--superficie); border-radius: 10px; padding: 4px 4px 4px 12px; }
+.pf-ordem-item span { flex: 1; font-size: 14px; font-weight: 600; }
+.pf-ordem-item .btn[disabled] { opacity: .3; }
+.pf-redes-on { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 10px; }

@@ -40,7 +40,7 @@ a { color: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 h1, h2, h3 { margin: 0; }
-h1 em, h2 em { font-style: var(--disp-italico); color: var(--acento-txt); }
+h1 em, h2 em { font-style: var(--disp-italico); color: var(--acento); }
 
 .carregando, .aviso-pagina { min-height: 100vh; display: grid; place-content: center; text-align: center; padding: 24px; color: var(--tx2); }
 .aviso-pagina h1 { font: var(--disp-peso) 48px/1.1 var(--disp); color: var(--tx); margin-bottom: 8px; }
@@ -72,7 +72,7 @@ h1 em, h2 em { font-style: var(--disp-italico); color: var(--acento-txt); }
 }
 .topo.rolou { background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 1px 0 var(--linha); padding-top: 10px; padding-bottom: 10px; }
 .topo-nome { font: 700 22px/1 var(--disp); letter-spacing: -.01em; text-decoration: none; margin-right: auto; white-space: nowrap; }
-.topo-nome em, .rodape-nome em { font-family: var(--script); font-weight: 400; font-style: normal; color: var(--acento-txt); font-size: 1.45em; letter-spacing: 0; margin-left: .05em; line-height: .5; }
+.topo-nome em, .rodape-nome em { font-family: var(--script); font-weight: 400; font-style: normal; color: var(--acento); font-size: 1.45em; letter-spacing: 0; margin-left: .05em; line-height: .5; }
 .topo-links { display: flex; gap: 26px; font-size: 14.5px; font-weight: 500; }
 .topo-links a { text-decoration: none; color: var(--tx2); transition: color .2s; }
 .topo-links a:hover { color: var(--tx); }
@@ -201,12 +201,11 @@ main { display: block; }
 /* ---------- Marcas (faixa de logos) ---------- */
 .marcas { padding: 56px 0; background: var(--card); border-top: 1px solid var(--linha); border-bottom: 1px solid var(--linha); }
 .marcas-titulo { text-align: center; color: var(--tx2); font-size: 13.5px; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; margin: 0 0 30px; }
-.marcas-titulo em { font-style: normal; color: var(--acento-txt); }
-.marca-item { display: flex; align-items: center; justify-content: center; height: 76px; min-width: 150px; margin: 0 10px; padding: 0 26px; font: italic 500 24px/1 var(--disp); color: var(--tx2); white-space: nowrap; border-radius: 18px; }
-.marca-item.com-logo { background: transparent; }
-.marca-item img { max-height: 58px; max-width: 150px; object-fit: contain; transition: transform .2s; }
-.marca-item img:hover { transform: scale(1.06); }
-.t-noite .marca-item img, .fundo-escuro .marca-item img { filter: grayscale(1) invert(1) brightness(1.4); }
+.marcas-titulo em { font-style: normal; color: var(--acento); }
+.marca-item { flex: none; display: grid; place-items: center; width: 104px; height: 104px; margin: 0 14px; padding: 10px; border-radius: 50%; overflow: hidden; background: var(--bg); border: 1px solid var(--linha); font: italic 500 15px/1.15 var(--disp); color: var(--tx2); text-align: center; transition: transform .2s; }
+.marca-item:hover { transform: scale(1.06); }
+.marca-item.com-logo { padding: 0; background: #fff; }
+.marca-item img { width: 100%; height: 100%; object-fit: contain; border-radius: 50%; }
 
 /* ---------- Destaques ---------- */
 .destaque { width: 290px; background: var(--card); border: 1px solid var(--linha); border-radius: var(--raio); padding: 10px; }
@@ -275,6 +274,7 @@ main { display: block; }
 .cartao-p h3 { font-size: 12.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--tx2); margin-bottom: 16px; }
 .genero-barra { height: 12px; border-radius: 99px; background: var(--amarelo); overflow: hidden; }
 .genero-barra span { display: block; height: 100%; background: var(--acento); border-radius: 99px; }
+.genero-barra span.cresce, .idade-trilho i.cresce { transition: width 1.8s cubic-bezier(.33, 1, .68, 1); }
 .genero-leg { display: flex; justify-content: space-between; margin-top: 12px; color: var(--tx2); font-size: 14px; }
 .genero-leg b { font: 600 28px/1 var(--disp); color: var(--tx); display: block; }
 .idades { display: grid; gap: 9px; }
@@ -323,7 +323,7 @@ main { display: block; }
 .dep-fixos .depoimento { width: auto; margin: 0; }
 .dep-topo { display: flex; align-items: center; gap: 12px; }
 .dep-logo { flex: none; width: 52px; height: 52px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--amarelo); font: 700 20px var(--disp); color: var(--acento-txt); border: 1px solid var(--linha); }
-.dep-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; padding: 6px; }
+.dep-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
 .dep-topo a, .dep-topo b { display: block; font-weight: 700; text-decoration: none; }
 .dep-topo a:hover { color: var(--acento-txt); }
 .dep-topo div span { display: block; font-size: 13.5px; color: var(--tx2); line-height: 1.35; }
@@ -383,8 +383,8 @@ main { display: block; }
 
 /* ---------- Rodapé grande ---------- */
 .rodape { max-width: var(--largura); margin: 0 auto; padding: 80px 24px 50px; text-align: center; }
-.rodape-nome { margin: 0; font: 700 clamp(54px, 11vw, 150px)/.95 var(--disp); letter-spacing: -.035em; }
-.rodape-nome em { font-size: 1.25em; }
+.rodape-nome { margin: 0; font: 700 clamp(26px, 3vw, 34px)/1.1 var(--disp); letter-spacing: -.015em; }
+.rodape-nome em { font-size: 1.35em; }
 .rodape-titulo { margin: 18px 0 0; font-size: 13.5px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--tx2); }
 .rodape-linha { margin: 26px 0 0; color: var(--tx2); font-size: 14.5px; }
 .rodape a { text-decoration: none; }

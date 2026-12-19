@@ -194,6 +194,9 @@ textarea.campo.link { min-height: 64px; font-family: ui-monospace, Consolas, mon
 .item-menu svg { width: 18px; height: 18px; flex: none; }
 .item-menu:hover { background: var(--fundo); color: var(--texto); text-decoration: none; }
 .item-menu.ativo { background: var(--destaque-suave); color: var(--destaque-escuro); }
+.item-menu.sub { position: relative; padding: 6px 10px 6px 38px; font-size: 13.5px; font-weight: 500; }
+.item-menu.sub::before { content: ""; position: absolute; left: 19px; top: 3px; bottom: 50%; width: 9px; border-left: 1.5px solid var(--borda-forte); border-bottom: 1.5px solid var(--borda-forte); border-bottom-left-radius: 6px; }
+.item-menu.sub[hidden] { display: none; }
 .menu .rodape { margin-top: auto; border-top: 1px solid var(--borda); padding-top: 12px; }
 .menu .quem { font-size: 12px; color: var(--texto-2); padding: 0 10px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -366,6 +369,8 @@ details.ver-tabela summary { font-size: 12px; color: var(--texto-2); cursor: poi
   .menu nav { flex-direction: row; flex: 1; overflow-x: auto; }
   .item-menu { padding: 7px 9px; width: auto; white-space: nowrap; }
   .item-menu svg { display: none; }
+  .item-menu.sub { padding: 7px 9px; }
+  .item-menu.sub::before { display: none; }
   .menu .rodape { margin: 0; border: 0; padding: 0; }
   .menu .quem { display: none; }
   .conteudo { margin-left: 0; padding: 20px 16px 60px; }
@@ -542,3 +547,9 @@ textarea.campo.alto { min-height: 200px; }
 .vt-votos .sim.ativo { background: var(--sucesso-suave); border-color: var(--sucesso); }
 .vt-votos .nao.ativo { background: var(--erro-suave); border-color: var(--erro); }
 .vt-links { display: grid; gap: 8px; margin: 14px 0; padding-left: 22px; }
+.vt-video video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+.vt-situacao:empty { display: none; }
+.vt-st { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; }
+.vt-st.ok { background: var(--sucesso-suave); color: var(--sucesso); }
+.vt-st.fila { background: var(--atencao-suave); color: var(--atencao); }
+.vt-st.erro { background: var(--erro-suave); color: var(--erro); cursor: help; }

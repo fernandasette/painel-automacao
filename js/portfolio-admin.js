@@ -310,7 +310,7 @@
     { id: "trabalhos", titulo: "Conteúdos (categorias)", ir: "trabalhos", ocultavel: true, desc: "Seus vídeos e fotos, separados por categoria. Só aparecem na página os que têm vídeo, foto ou link.", custom: () => (idiomaEd === "en" ? htmlTermos(categoriasOrdenadas(), "Nome das categorias em inglês") : htmlOrdemCategorias() + htmlEnvioEmLote()), campos: [
       { k: "trabalhosTitulo", r: "Título", t: "txt", ph: "Que tipo de conteúdo *você precisa?*", a: DICA_DESTAQUE },
       { k: "trabalhosTexto", r: "Dica embaixo das categorias", t: "txt", ph: "Clique na categoria para ver os conteúdos. Deslize para o lado ou use as setinhas para ver mais." },
-    ], lista: { k: "trabalhos", item: "conteúdo", agrupar: "categoria", rotulo: (x) => [x.marca, x.titulo].filter(Boolean).join(" · ") || "Novo conteúdo", status: (x) => (x.url || x.capa ? "" : "sem vídeo"), novo: () => T(ultimaCategoria(), ""), campos: [
+    ], lista: { k: "trabalhos", item: "conteúdo", agrupar: "categoria", rotulo: (x) => [x.marca, x.titulo].filter(Boolean).join(" · ") || (x.driveId ? "Vídeo da vitrine" : "Novo conteúdo"), status: (x) => (x.url || x.capa ? (x.driveId ? "da vitrine" : "") : "sem vídeo"), novo: () => T(ultimaCategoria(), ""), campos: [
       { k: "url", r: "Vídeo ou foto", t: "midia", a: "Envie o arquivo ou cole o link de um Reels, TikTok ou YouTube." },
       { k: "capa", r: "Capa (opcional)", t: "img", a: "Com capa, os links de Instagram/TikTok viram um cartão com a imagem." },
       { k: "categoria", r: "Categoria", t: "txt", meia: true, lista: "categorias", fixo: true }, { k: "marca", r: "Marca", t: "txt", meia: true, fixo: true },
@@ -617,9 +617,13 @@
     ? "https://fernandasette.github.io/portfolio/"
     : new URL("portfolio/", location.href.split("#")[0]).href;
 
-  let subaba = "editor"; // "editor" | "vitrine"
-
-  async function abrir(pag) {
+  async function abrir(pag, sub = "") {
+    if (sub === "vitrine") {
+      pag.classList.add("larga");
+      pag.innerHTML = `<div class="cabecalho"><div><h1>Vitrine de vídeos</h1><p class="sub">Os vídeos da pasta do Drive. O que você aprovar com 👍 sobe sozinho pro portfólio.</p></div></div><div id="pf-vitrine"></div>`;
+      raiz = null; iframe = null;
+      return window.Vitrine.abrir(pag.querySelector("#pf-vitrine"));
+    }
     pag.classList.add("larga");
     pag.innerHTML = `<p class="muted">Carregando portfólio...</p>`;
     if (!carregado) await carregar();
@@ -663,7 +667,7 @@
       ${!tabelaOk ? `<div class="aviso amarelo"><span class="ico">!</span><div>A tabela do portfólio ainda não existe no Supabase. Abra o <b>SQL Editor</b> e rode o arquivo <b>sql/05_portfolio.sql</b> (uma vez só). Até lá dá pra editar, mas não dá pra salvar.</div></div>` : ""}
       <div class="cabecalho pf-cabecalho">
         <div><h1>Portfólio</h1><p class="sub">Edite aqui e mande o link pras marcas.</p></div>
-        <div class="pf-topo-acoes" ${subaba === "vitrine" ? "hidden" : ""}>
+        <div class="pf-topo-acoes">
           <label class="interruptor pf-publicar" title="Quando ligado, qualquer pessoa com o link vê o portfólio">
             <input type="checkbox" id="pf-publicado" ${publicado ? "checked" : ""}><span class="trilho"></span>
             <span class="txt"><b id="pf-pub-txt">${publicado ? "Publicado" : "Não publicado"}</b><span>${publicado ? "as marcas conseguem abrir" : "só você vê"}</span></span>
@@ -674,12 +678,7 @@
           <button class="btn primario" id="pf-salvar" type="button">Salvar</button>
         </div>
       </div>
-      <div class="segmentos pf-subabas" id="pf-subabas">
-        <button type="button" data-subaba="editor" class="${subaba === "editor" ? "ativo" : ""}">Editar portfólio</button>
-        <button type="button" data-subaba="vitrine" class="${subaba === "vitrine" ? "ativo" : ""}">Vitrine de vídeos</button>
-      </div>
-      <div id="pf-vitrine" ${subaba === "vitrine" ? "" : "hidden"}></div>
-      <div class="pf-layout" ${subaba === "vitrine" ? "hidden" : ""}>
+      <div class="pf-layout">
         <div class="pf-form" id="pf-form">${htmlIdiomaEd()}${datalists()}${SECOES.map(htmlSecao).join("")}</div>
         <div class="pf-previa">
           <div class="pf-previa-topo">
@@ -697,19 +696,6 @@
     atualizarBotaoSalvar();
     ligarEventos();
     ajustarEscala();
-    const vit = pag.querySelector("#pf-vitrine");
-    pag.querySelector("#pf-subabas").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-subaba]");
-      if (!b || b.dataset.subaba === subaba) return;
-      subaba = b.dataset.subaba;
-      pag.querySelectorAll("#pf-subabas button").forEach((x) => x.classList.toggle("ativo", x === b));
-      pag.querySelector(".pf-layout").hidden = subaba === "vitrine";
-      pag.querySelector(".pf-topo-acoes").hidden = subaba === "vitrine";
-      vit.hidden = subaba !== "vitrine";
-      if (subaba === "vitrine") window.Vitrine.abrir(vit);
-      else ajustarEscala();
-    });
-    if (subaba === "vitrine") window.Vitrine.abrir(vit);
   }
 
   /** Redesenha só o formulário (ao trocar o idioma de edição). */
@@ -887,7 +873,8 @@
         const { k, i } = listaDe(b.dataset.apagarItem);
         const arr = pegar(k);
         const L = schemaLista(k);
-        if (!(await A().confirmar("Apagar?", `"${L.rotulo(arr[i])}" sai do portfólio.`, { sim: "Apagar", perigo: true }))) return;
+        if (!(await A().confirmar("Apagar?", `"${L.rotulo(arr[i])}" sai do portfólio.${arr[i] && arr[i].driveId ? " Na Vitrine ele fica marcado com 👎." : ""}`, { sim: "Apagar", perigo: true }))) return;
+        if (arr[i] && arr[i].driveId && window.Vitrine) await window.Vitrine.definirVoto(arr[i].driveId, "nao");
         arr.splice(i, 1);
         redesenharSecao(secaoDe(b) || secaoDaLista(k));
         return mudou();
@@ -957,10 +944,38 @@
   // ------------------------------------------------------------------
   // SALVAR
   // ------------------------------------------------------------------
+  /**
+   * Os vídeos aprovados na Vitrine são colocados no portfólio pelo robô (GitHub Actions).
+   * Antes de salvar, junta o que ele colocou e tira o que você desmarcou, pra um não apagar o outro.
+   * Quem manda é o voto: 👍 fica, sem 👍 sai.
+   */
+  async function juntarVitrine() {
+    const sb = A().sb;
+    if (!sb) return;
+    try {
+      const [srv, cur] = await Promise.all([
+        sb.from("portfolio").select("dados").eq("id", "principal").maybeSingle(),
+        sb.from("portfolio").select("dados").eq("id", "curadoria").maybeSingle(),
+      ]);
+      if (srv.error || cur.error || !cur.data) return;
+      const votos = (cur.data.dados && cur.data.dados.votos) || {};
+      const aprovado = (id) => votos[id] && votos[id].voto === "sim";
+      const antes = (D.trabalhos || []).length;
+      D.trabalhos = (D.trabalhos || []).filter((x) => !x.driveId || aprovado(x.driveId));
+      const ja = new Set(D.trabalhos.map((x) => x.driveId).filter(Boolean));
+      let novos = 0;
+      for (const x of ((srv.data && srv.data.dados && srv.data.dados.trabalhos) || [])) {
+        if (x.driveId && aprovado(x.driveId) && !ja.has(x.driveId)) { D.trabalhos.push(x); ja.add(x.driveId); novos++; }
+      }
+      if (novos || D.trabalhos.length !== antes) { if (raiz) redesenharSecao("trabalhos"); }
+    } catch (e) { console.error(e); }
+  }
+
   async function salvar({ forcar = false } = {}) {
     if (!sujo && !forcar) return true;
     const b = A().$("#pf-salvar", raiz);
     if (b) { b.disabled = true; b.textContent = "Salvando..."; }
+    await juntarVitrine();
     const agora = Date.now();
     let ok = false;
     if (A().sb) {

@@ -24,9 +24,14 @@
     "7": ["Pavão", "#039BE5"], "9": ["Mirtilo", "#3F51B5"], "1": ["Lavanda", "#7986CB"],
     "3": ["Uva", "#8E24AA"], "8": ["Grafite", "#616161"],
   };
-  // ordem de exibição (o JS reordena chaves numéricas, então a ordem fica aqui)
-  const ORDEM_CORES = ["", "4", "11", "6", "5", "2", "10", "7", "9", "1", "3", "8"];
-  const corDe = (ev) => (CORES[ev.cor || ""] || CORES[""])[1];
+  // agendas (categorias) da conta e as que estão escondidas no filtro
+  let AGENDAS = [];
+  const ocultas = new Set(JSON.parse(localStorage.getItem("planner_ocultas") || "[]"));
+  const agendaDe = (id) => AGENDAS.find((a) => a.id === id) || null;
+  const corDe = (ev) => (ev.cor && CORES[ev.cor] ? CORES[ev.cor][1] : (agendaDe(ev.agenda) || {}).cor || CORES[""][1]);
+  const uid = (ev) => `${ev.agenda || ""}|${ev.id}`;
+  const visiveis = (l) => l.filter((ev) => !ocultas.has(ev.agenda));
+  const editavel = (ev) => { const a = agendaDe(ev.agenda); return !a || a.editavel; };
   // tons alegres pros gráficos e cartões
   const TONS = ["#FF649D", "#F6BF26", "#A78BFA", "#34C38F", "#FF8A5B", "#4FA3F7"];
 
@@ -78,22 +83,34 @@
     const em = (d, h, m) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).toISOString();
     const am = maisDias(hoje, 1);
     const lista = [
-      { id: "d1", titulo: "Gravar unboxing da publi", inicio: em(hoje, 10, 0), fim: em(hoje, 11, 30), local: "Em casa", cor: "4" },
-      { id: "d2", titulo: "Academia", inicio: em(hoje, 12, 0), fim: em(hoje, 14, 30), local: "", cor: "2" },
-      { id: "d3", titulo: "Call com a marca", inicio: em(hoje, 16, 0), fim: em(hoje, 16, 30), local: "Google Meet", cor: "7" },
-      { id: "d4", titulo: "Postar o reels", inicio: em(hoje, 19, 0), fim: em(hoje, 19, 30), local: "", cor: "5" },
-      { id: "d5", titulo: "Lugares em BH: gravar o café", inicio: em(am, 9, 30), fim: em(am, 11, 0), local: "Savassi", cor: "6" },
-      { id: "d6", titulo: "Entregar roteiro da campanha", diaInteiro: true, inicio: ymd(maisDias(hoje, 3)), fim: ymd(maisDias(hoje, 4)), cor: "3" },
-      { id: "d7", titulo: "Compras do mês (vlog)", inicio: em(maisDias(hoje, 5), 15, 0), fim: em(maisDias(hoje, 5), 17, 0), local: "Atacadão", cor: "" },
+      { id: "d1", agenda: "pub", titulo: "Gravar unboxing da publi", inicio: em(hoje, 10, 0), fim: em(hoje, 11, 30), local: "Em casa" },
+      { id: "d2", agenda: "sau", titulo: "Academia", inicio: em(hoje, 12, 0), fim: em(hoje, 14, 30), local: "" },
+      { id: "d3", agenda: "pub", titulo: "Call com a marca", inicio: em(hoje, 16, 0), fim: em(hoje, 16, 30), local: "Google Meet" },
+      { id: "d4", agenda: "gra", titulo: "Postar o reels", inicio: em(hoje, 19, 0), fim: em(hoje, 19, 30), local: "" },
+      { id: "d5", agenda: "gra", titulo: "Lugares em BH: gravar o café", inicio: em(am, 9, 30), fim: em(am, 11, 0), local: "Savassi" },
+      { id: "d6", agenda: "des", titulo: "Entregar arte do cliente", diaInteiro: true, inicio: ymd(maisDias(hoje, 3)), fim: ymd(maisDias(hoje, 4)) },
+      { id: "d7", agenda: "cas", titulo: "Compras do mês (vlog)", inicio: em(maisDias(hoje, 5), 15, 0), fim: em(maisDias(hoje, 5), 17, 0), local: "Atacadão" },
+      { id: "d8", agenda: "bel", titulo: "Unha", inicio: em(maisDias(hoje, 2), 14, 0), fim: em(maisDias(hoje, 2), 15, 0), local: "" },
     ];
     guardarDemo(lista);
     return lista;
   }
+  const AGENDAS_DEMO = [
+    { id: "pes", nome: "Compromissos Pessoais", cor: "#F6BF26", principal: true, editavel: true },
+    { id: "ani", nome: "Aniversários", cor: "#33B679", principal: false, editavel: false },
+    { id: "bel", nome: "Beleza", cor: "#AD1457", principal: false, editavel: true },
+    { id: "des", nome: "Design (Freelancer)", cor: "#8E24AA", principal: false, editavel: true },
+    { id: "est", nome: "Estudo", cor: "#039BE5", principal: false, editavel: true },
+    { id: "gra", nome: "Gravar conteúdos", cor: "#D81B60", principal: false, editavel: true },
+    { id: "pub", nome: "Publicidade", cor: "#E67C73", principal: false, editavel: true },
+    { id: "sau", nome: "Saúde", cor: "#009688", principal: false, editavel: true },
+    { id: "cas", nome: "Tarefas de Casa", cor: "#B39DDB", principal: false, editavel: true },
+  ];
   const guardarDemo = (lista) => localStorage.setItem(CHAVE_DEMO, JSON.stringify({ dia: ymd(dia0(new Date())), lista }));
 
   /** Formulário -> evento (mesma regra da função do servidor). */
   function dadosParaEvento(d) {
-    const base = { id: d.id || "d" + Date.now(), titulo: d.titulo, local: d.local, descricao: d.descricao, cor: d.cor };
+    const base = { id: d.id || "d" + Date.now(), agenda: d.agenda, titulo: d.titulo, local: d.local, descricao: d.descricao };
     if (d.diaInteiro) return { ...base, diaInteiro: true, inicio: d.data, fim: ymd(maisDias(deYmd(d.dataFim >= d.data ? d.dataFim : d.data), 1)) };
     const ini = new Date(`${d.data}T${d.inicio}:00`);
     let fim = new Date(`${d.data}T${d.fim}:00`);
@@ -106,6 +123,12 @@
       if (demo()) return { demo: true, configurado: true, conectado: true };
       return A.chamarFuncao("google-agenda", { acao: "status" });
     },
+    /** Carrega as agendas (categorias) em AGENDAS. Devolve a resposta (pode ter erro/reconectar). */
+    async agendas() {
+      const r = demo() ? { agendas: AGENDAS_DEMO } : await A.chamarFuncao("google-agenda", { acao: "agendas" });
+      if (r && Array.isArray(r.agendas)) AGENDAS = r.agendas;
+      return r || {};
+    },
     async eventos(de, ate) {
       if (demo()) return { eventos: eventosDemo().filter((ev) => { const p = periodo(ev); return p.ini < ate && p.fim > de; }) };
       return A.chamarFuncao("google-agenda", { acao: "eventos", de: de.toISOString(), ate: ate.toISOString() });
@@ -113,15 +136,16 @@
     async salvar(dados) {
       if (demo()) {
         const lista = eventosDemo().filter((e) => e.id !== dados.id);
+        dados = { ...dados, agenda: dados.agenda || "pes" };
         lista.push(dadosParaEvento(dados));
         guardarDemo(lista);
         return { ok: true };
       }
       return A.chamarFuncao("google-agenda", { acao: "salvar", evento: dados });
     },
-    async apagar(id) {
-      if (demo()) { guardarDemo(eventosDemo().filter((e) => e.id !== id)); return { ok: true }; }
-      return A.chamarFuncao("google-agenda", { acao: "apagar", id });
+    async apagar(ev) {
+      if (demo()) { guardarDemo(eventosDemo().filter((e) => e.id !== ev.id)); return { ok: true }; }
+      return A.chamarFuncao("google-agenda", { acao: "apagar", id: ev.id, agenda: ev.agenda });
     },
   };
 
@@ -139,7 +163,10 @@
       ini = `${pad(h)}:00`; fim = `${pad(h + 1)}:00`;
     }
     const ate = ev && ev.diaInteiro ? ymd(maisDias(p.fim, -1)) : ymd(d0);
-    const cor = ev ? ev.cor || "" : "";
+    // categoria = agenda do Google. Nova: a última usada (ou a principal)
+    const opcoes = AGENDAS.filter((a) => a.editavel);
+    const ultima = localStorage.getItem("planner_ultima_agenda");
+    const agendaSel = ev ? ev.agenda : (opcoes.find((a) => a.id === ultima) || opcoes.find((a) => a.principal) || opcoes[0] || {}).id;
 
     return A.modal(`
       <form class="pl-form ${ev && ev.diaInteiro ? "dia-todo" : ""}" id="pl-form" novalidate>
@@ -158,10 +185,10 @@
           <input class="campo" id="pl-local" maxlength="500" value="${esc(ev ? ev.local : "")}" placeholder="Endereço, loja, link da call..."></div>
         <div class="grupo"><label for="pl-desc">Anotações <span class="muted">(opcional)</span></label>
           <textarea class="campo" id="pl-desc" maxlength="5000">${esc(ev ? ev.descricao : "")}</textarea></div>
-        <div class="grupo"><span class="rotulo">Cor</span>
-          <div class="pl-cores">${ORDEM_CORES.map((id) => [id, CORES[id]]).map(([id, [nome, hex]]) => `
-            <label class="pl-cor" title="${nome}"><input type="radio" name="pl-cor" value="${id}" ${id === cor ? "checked" : ""} aria-label="${nome}"><span style="background:${hex}"></span></label>`).join("")}
-          </div></div>
+        ${opcoes.length ? `<div class="grupo"><span class="rotulo">Categoria</span>
+          <div class="pl-categorias">${opcoes.map((a) => `
+            <label class="pl-categoria" style="--cor:${esc(a.cor)}"><input type="radio" name="pl-agenda" value="${esc(a.id)}" ${a.id === agendaSel ? "checked" : ""}><span><i></i>${esc(a.nome)}</span></label>`).join("")}
+          </div></div>` : ""}
         <p class="erro-login" id="pl-erro" role="alert"></p>
         <div class="acoes">
           ${novo ? "" : `<button type="button" class="btn fantasma perigo" data-apagar style="margin-right:auto">Apagar</button>`}
@@ -189,7 +216,8 @@
             fim: $("#pl-fim", el).value,
             local: $("#pl-local", el).value.trim(),
             descricao: $("#pl-desc", el).value.trim(),
-            cor: (form.querySelector("input[name=pl-cor]:checked") || {}).value || "",
+            agenda: (form.querySelector("input[name=pl-agenda]:checked") || {}).value || (ev && ev.agenda) || "",
+            agendaOriginal: ev ? ev.agenda : undefined,
           };
           if (!dados.titulo) { erro.textContent = "Dê um nome pro compromisso."; $("#pl-tit", el).focus(); return; }
           if (!dados.data) { erro.textContent = "Escolha o dia."; return; }
@@ -198,6 +226,7 @@
           btn.disabled = true; btn.textContent = "Salvando...";
           const r = await Agenda.salvar(dados);
           btn.disabled = false; btn.textContent = "Salvar";
+          if (dados.agenda) localStorage.setItem("planner_ultima_agenda", dados.agenda);
           if (!r || r.erro) { erro.textContent = "Não deu pra salvar: " + ((r && r.erro) || "erro"); return; }
           A.toast(novo ? "Compromisso criado ✓" : "Compromisso atualizado ✓");
           fechar("salvo");
@@ -206,7 +235,7 @@
         const bApagar = $("[data-apagar]", el);
         if (bApagar) bApagar.addEventListener("click", async () => {
           if (!(await A.confirmar("Apagar compromisso?", `"${ev.titulo}" sai da sua agenda (e do app do celular também).`, { sim: "Apagar", perigo: true }))) return;
-          const r = await Agenda.apagar(ev.id);
+          const r = await Agenda.apagar(ev);
           if (!r || r.erro) { erro.textContent = "Não deu pra apagar: " + ((r && r.erro) || "erro"); return; }
           A.toast("Compromisso apagado");
           fechar("apagado");
@@ -215,10 +244,34 @@
     });
   }
 
+  /** Abre um compromisso: edita, ou só mostra se a agenda não deixa editar (ex.: Aniversários). */
+  async function abrirEvento(ev) {
+    if (editavel(ev)) return formEvento(ev);
+    const a = agendaDe(ev.agenda);
+    const p = periodo(ev);
+    await A.modal(`
+      <span class="pl-categoria-tag" style="--cor:${esc(corDe(ev))}"><i></i>${esc(a ? a.nome : "Agenda")}</span>
+      <h2 style="margin-top:10px">${esc(ev.titulo)}</h2>
+      <p class="sub">${diaLongo(p.ini)} · ${horario(ev, p.ini)}</p>
+      ${ev.local ? `<p class="sub">📍 ${esc(ev.local)}</p>` : ""}
+      ${ev.descricao ? `<p style="white-space:pre-wrap">${esc(ev.descricao)}</p>` : ""}
+      <p class="pequeno">Essa agenda é só de leitura (o Google cria sozinho), então não dá pra editar por aqui.</p>
+      <div class="acoes">${ev.link ? `<a class="btn" href="${esc(ev.link)}" target="_blank" rel="noopener">Abrir no Google</a>` : ""}<button class="btn primario" data-acao="fim:ok">Fechar</button></div>`);
+    return null;
+  }
+
   /** Aviso/CTA de conexão com o Google. */
   function htmlConexao(st, compacto) {
     if (st.demo) {
       return compacto ? "" : `<div class="aviso info"><span class="ico">i</span><div>Modo de exemplo: esses compromissos são de mentirinha e ficam só neste navegador. No painel no ar, aqui aparece a sua Google Agenda de verdade.</div></div>`;
+    }
+    if (st.reconectar) {
+      return `
+        <div class="pl-conectar ${compacto ? "compacto" : ""}">
+          <div class="pl-conectar-ico">${ICONE_GOOGLE}</div>
+          <div class="pl-conectar-txt"><b>Atualize a conexão com o Google</b><span>Agora o painel mostra todas as suas agendas (categorias). Conecte de novo uma vez pra liberar.</span></div>
+          <button class="btn primario" data-conectar>Atualizar</button>
+        </div>`;
     }
     if (st.erro && !st.desconectado) return `<div class="aviso amarelo"><span class="ico">!</span><div>Não deu pra falar com a agenda agora: ${esc(st.erro)}</div></div>`;
     if (st.configurado === false) {
@@ -343,8 +396,8 @@
     if (e.target.closest("[data-voltar-agora]")) { hojeEstado.manual = false; return desenharProx(); }
     const evBtn = e.target.closest("[data-ev]");
     if (evBtn) {
-      const ev = [...hojeEstado.eventos, ...hojeEstado.diaTodo, hojeEstado.amanha].find((x) => x && x.id === evBtn.dataset.ev);
-      if (ev && (await formEvento(ev))) carregarAgendaHoje();
+      const ev = [...hojeEstado.eventos, ...hojeEstado.diaTodo, hojeEstado.amanha].find((x) => x && uid(x) === evBtn.dataset.ev);
+      if (ev && (await abrirEvento(ev))) carregarAgendaHoje();
       return;
     }
     if (e.target.closest("[data-novo]")) { if (await formEvento(null)) carregarAgendaHoje(); return; }
@@ -367,15 +420,16 @@
       ligarConexaoUmaVez(box, carregarAgendaHoje);
       return;
     }
+    const ra = await Agenda.agendas();
     const de = dia0(new Date());
-    const r = await Agenda.eventos(de, maisDias(de, 2));
+    const r = ra.erro ? ra : await Agenda.eventos(de, maisDias(de, 2));
     if (!box.isConnected) return;
     if (!r || r.erro) {
-      box.innerHTML = r && r.desconectado ? htmlConexao({ configurado: true, conectado: false }, true) : `<div class="aviso amarelo"><span class="ico">!</span><div>Não deu pra ler a agenda: ${esc((r && r.erro) || "erro")}</div></div>`;
+      box.innerHTML = r && r.reconectar ? htmlConexao({ reconectar: true }, true) : r && r.desconectado ? htmlConexao({ configurado: true, conectado: false }, true) : `<div class="aviso amarelo"><span class="ico">!</span><div>Não deu pra ler a agenda: ${esc((r && r.erro) || "erro")}</div></div>`;
       ligarConexaoUmaVez(box, carregarAgendaHoje);
       return;
     }
-    const lista = ordenar(r.eventos || []);
+    const lista = ordenar(visiveis(r.eventos || []));
     const doDia = lista.filter((ev) => tocaODia(ev, de));
     hojeEstado.eventos = doDia.filter((ev) => !ev.diaInteiro);
     hojeEstado.diaTodo = doDia.filter((ev) => ev.diaInteiro);
@@ -404,10 +458,10 @@
     const ev = l[i];
 
     const diaTodo = hojeEstado.diaTodo.length
-      ? `<div class="pl-dia-todo">${hojeEstado.diaTodo.map((x) => `<button class="pl-tag-ev" data-ev="${esc(x.id)}" style="--cor:${corDe(x)}">${esc(x.titulo)}</button>`).join("")}</div>`
+      ? `<div class="pl-dia-todo">${hojeEstado.diaTodo.map((x) => `<button class="pl-tag-ev" data-ev="${esc(uid(x))}" style="--cor:${corDe(x)}">${esc(x.titulo)}</button>`).join("")}</div>`
       : "";
     const amanha = hojeEstado.amanha
-      ? `<button class="pl-amanha" data-ev="${esc(hojeEstado.amanha.id)}"><span>Amanhã</span> ${hm(periodo(hojeEstado.amanha).ini)} · ${esc(hojeEstado.amanha.titulo)}</button>`
+      ? `<button class="pl-amanha" data-ev="${esc(uid(hojeEstado.amanha))}"><span>Amanhã</span> ${hm(periodo(hojeEstado.amanha).ini)} · ${esc(hojeEstado.amanha.titulo)}</button>`
       : "";
     const acoes = `
       <div class="pl-prox-acoes">
@@ -433,7 +487,7 @@
       const p = periodo(ev);
       rotulo = p.ini <= agora && p.fim > agora ? "Acontecendo agora" : p.fim <= agora ? "Já passou" : i === idxAgora() ? "Próximo compromisso" : "Mais tarde";
       corpo = `
-        <button class="pl-ev" data-ev="${esc(ev.id)}" style="--cor:${corDe(ev)}" title="Abrir compromisso">
+        <button class="pl-ev" data-ev="${esc(uid(ev))}" style="--cor:${corDe(ev)}" title="Abrir compromisso">
           <span class="pl-ev-hora">${horario(ev, agora)}</span>
           <b class="pl-ev-tit">${esc(ev.titulo)}</b>
           ${ev.local ? `<span class="pl-ev-local">📍 ${esc(ev.local)}</span>` : ""}
@@ -466,7 +520,7 @@
       ${l.map((ev) => {
         const p = periodo(ev);
         const cls = [ev === atual && "atual", p.fim <= agora && "passou"].filter(Boolean).join(" ");
-        return `<button class="pl-linha-ev ${cls}" data-ev="${esc(ev.id)}" style="--cor:${corDe(ev)}">
+        return `<button class="pl-linha-ev ${cls}" data-ev="${esc(uid(ev))}" style="--cor:${corDe(ev)}">
           <span class="pl-linha-hora">${mesmoDia(p.ini, agora) ? hm(p.ini) : "antes"}</span><i></i><span class="pl-linha-tit">${esc(ev.titulo)}</span></button>`;
       }).join("")}`;
   }
@@ -595,6 +649,7 @@
         <button class="btn primario" data-novo>+ Novo compromisso</button>
       </div>
       <div id="pl-conexao"></div>
+      <div class="pl-legenda" id="pl-legenda"></div>
       <div class="pl-cal-layout">
         <section class="pl-card pl-cal">
           <div class="pl-cal-topo">
@@ -634,8 +689,16 @@
       }
       const evb = e.target.closest("[data-ev]");
       if (evb) {
-        const ev = cal.eventos.find((x) => x.id === evb.dataset.ev);
-        if (ev && (await formEvento(ev))) carregarMes();
+        const ev = cal.eventos.find((x) => uid(x) === evb.dataset.ev);
+        if (ev && (await abrirEvento(ev))) carregarMes();
+        return;
+      }
+      const lg = e.target.closest("[data-legenda]");
+      if (lg) {
+        const id = lg.dataset.legenda;
+        ocultas.has(id) ? ocultas.delete(id) : ocultas.add(id);
+        localStorage.setItem("planner_ocultas", JSON.stringify([...ocultas]));
+        desenharLegenda(); desenharGrade(); desenharDia();
         return;
       }
       if (e.target.closest("[data-novo]")) {
@@ -650,9 +713,21 @@
     if (!$("#pl-grade")) return;
     $("#pl-conexao").innerHTML = htmlConexao(cal.st || {}, false);
     if (cal.st && cal.st.conectado) {
+      const ra = await Agenda.agendas();
+      if (ra.reconectar) { $("#pl-conexao").innerHTML = htmlConexao({ reconectar: true }, false); cal.st = { ...cal.st, conectado: false }; desenharDia(); return; }
+      desenharLegenda();
       if (!cal.st.demo && cal.st.email) $("#pl-conectado").innerHTML = `Conectado como <b>${esc(cal.st.email)}</b> · <button class="link-btn" data-desconectar>Desconectar</button>`;
       carregarMes();
     }
+  }
+
+  /** Legenda das categorias: toca pra esconder/mostrar. */
+  function desenharLegenda() {
+    const box = $("#pl-legenda");
+    if (!box) return;
+    box.innerHTML = AGENDAS.length < 2 ? "" : AGENDAS.map((a) => `
+      <button class="pl-leg ${ocultas.has(a.id) ? "off" : ""}" data-legenda="${esc(a.id)}" style="--cor:${esc(a.cor)}" aria-pressed="${!ocultas.has(a.id)}" title="${ocultas.has(a.id) ? "Mostrar" : "Esconder"}${a.principal ? " · agenda principal" : ""}">
+        <i></i>${esc(a.nome)}${a.principal ? ' <small>principal</small>' : ""}</button>`).join("");
   }
 
   function faixaDoMes() {
@@ -678,6 +753,7 @@
       else A.toast("Não deu pra ler a agenda: " + ((r && r.erro) || "erro"));
       cal.eventos = [];
     } else cal.eventos = ordenar(r.eventos || []);
+    if (r && r.reconectar) { $("#pl-conexao").innerHTML = htmlConexao({ reconectar: true }, false); }
     desenharGrade(); desenharDia();
   }
 
@@ -690,7 +766,7 @@
     let html = "";
     for (let k = 0; k < semanas * 7; k++) {
       const d = maisDias(ini, k);
-      const evs = cal.eventos.filter((ev) => tocaODia(ev, d));
+      const evs = visiveis(cal.eventos).filter((ev) => tocaODia(ev, d));
       const cls = [d.getMonth() !== cal.mes.getMonth() && "fora", mesmoDia(d, hoje) && "hoje", mesmoDia(d, cal.sel) && "sel", d < hoje && "passou"].filter(Boolean).join(" ");
       html += `
         <button class="pl-cel ${cls}" data-dia="${ymd(d)}" aria-label="${diaLongo(d)}${evs.length ? `, ${evs.length} compromisso${evs.length > 1 ? "s" : ""}` : ""}">
@@ -706,7 +782,7 @@
     const box = $("#pl-dia");
     if (!box) return;
     const d = cal.sel;
-    const evs = ordenar(cal.eventos.filter((ev) => tocaODia(ev, d)));
+    const evs = ordenar(visiveis(cal.eventos).filter((ev) => tocaODia(ev, d)));
     const conectado = cal.st && cal.st.conectado;
     box.innerHTML = `
       <div class="pl-dia-topo">
@@ -714,7 +790,7 @@
         ${conectado ? `<button class="btn pequeno" data-novo data-novo-dia>+ Adicionar</button>` : ""}
       </div>
       ${evs.length ? `<div class="pl-dia-lista">${evs.map((ev) => `
-        <button class="pl-item-ev" data-ev="${esc(ev.id)}" style="--cor:${corDe(ev)}">
+        <button class="pl-item-ev" data-ev="${esc(uid(ev))}" style="--cor:${corDe(ev)}">
           <span class="pl-item-hora">${horario(ev, d)}</span>
           <b>${esc(ev.titulo)}</b>
           ${ev.local ? `<span class="pl-item-local">📍 ${esc(ev.local)}</span>` : ""}

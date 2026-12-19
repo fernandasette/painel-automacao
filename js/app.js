@@ -1,5 +1,5 @@
 // =====================================================================
-// app.js: login, menu, Início, Calendário, Instagram (Métricas + lista
+// app.js: login, menu, Início, Instagram (Métricas + lista
 // de automações + histórico). O editor de automação está em editor.js.
 //
 // DOIS MODOS, escolhidos sozinhos pelo endereço:
@@ -49,6 +49,7 @@
     lista: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6h.01M6 12h.01M6 18h.01"/><path d="M10 6h10M10 12h10M10 18h10"/></svg>',
     portfolio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
     automacao: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+    planner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7z"/><path d="M4 7h3M4 12h3M4 17h3M11 8h5M11 12h5"/></svg>',
     chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/></svg>',
   };
 
@@ -132,7 +133,7 @@
     raiz.innerHTML = `
       <div class="tela-login">
         <form class="caixa-login" id="form-login" novalidate>
-          <div class="marca"><div class="logo">A</div><b>Painel de Automação</b></div>
+          <div class="marca"><div class="logo">F</div><b>Painel de Automação</b></div>
           <h1>Entrar</h1>
           <p class="sub" style="margin-bottom:20px">Acesse seu painel.</p>
           <div class="grupo"><label for="email">E-mail</label>
@@ -196,10 +197,12 @@
     raiz.innerHTML = `
       <div class="app">
         <aside class="menu">
-          <div class="marca"><div class="logo">A</div><b>Painel</b></div>
+          <div class="marca"><div class="logo">F</div><b>Painel</b></div>
           <nav>
             <a class="item-menu" href="#/inicio" data-rota="inicio">${ICONES.inicio}Início</a>
-            <a class="item-menu" href="#/calendario" data-rota="calendario">${ICONES.calendario}Calendário</a>
+            <a class="item-menu" href="#/planner" data-rota="planner">${ICONES.planner}Planner</a>
+            <a class="item-menu sub" href="#/planner" data-sub-de="planner" data-sub="" hidden>Hoje</a>
+            <a class="item-menu sub" href="#/planner/calendario" data-sub-de="planner" data-sub="calendario" hidden>Calendário</a>
             <a class="item-menu" href="#/instagram/automacoes" data-rota="instagram">${ICONES.automacao}Automação</a>
             <a class="item-menu sub" href="#/instagram/automacoes" data-sub-de="instagram" data-sub="automacoes" hidden>Automações</a>
             <a class="item-menu sub" href="#/instagram/metricas" data-sub-de="instagram" data-sub="metricas" hidden>Métricas</a>
@@ -224,6 +227,8 @@
 
   function rotear() {
     if (!$("#pagina")) return;
+    // o Calendário mora dentro do Planner agora
+    if (/^#\/calendario\b/.test(location.hash)) { location.replace("#/planner/calendario"); return; }
     const partes = location.hash.replace(/^#\/?/, "").split("/");
     const rota = partes[0] || "inicio";
     // Listas mora dentro de Automação (rota "instagram")
@@ -247,9 +252,10 @@
     const atual = nav.querySelector(".ativo");
     if (atual) nav.scrollLeft = Math.max(0, atual.offsetLeft - 16);
     $("#pagina").classList.remove("larga");
+    $("#pagina").onclick = null; // cada aba liga os próprios cliques
+    if (rota === "planner") return window.Planner ? Planner.abrir($("#pagina"), partes[1] || "") : null;
     if (rota === "portfolio") return window.PortfolioAdmin ? PortfolioAdmin.abrir($("#pagina"), partes[1] || "", partes[2] || "") : null;
     if (rota === "listas") return window.ListasAdmin ? ListasAdmin.abrir($("#pagina"), partes[1] || "") : null;
-    if (rota === "calendario") return telaCalendario();
     if (rota === "instagram") return telaInstagram(partes[1] === "metricas" ? "metricas" : "automacoes");
     return telaInicio();
   }
@@ -297,7 +303,7 @@
       <div class="atalhos">
         <a class="btn primario" href="#/instagram/automacoes">${ICONES.chat}<span>Minhas automações</span></a>
         <a class="btn" href="#/instagram/metricas">${ICONES.grafico}<span>Métricas</span></a>
-        <a class="btn" href="#/calendario">${ICONES.calendario}<span>Calendário</span></a>
+        <a class="btn" href="#/planner">${ICONES.planner}<span>Planner</span></a>
         <a class="btn" href="#/portfolio">${ICONES.portfolio}<span>Meu portfólio</span></a>
       </div>`;
     $$(".atalhos svg").forEach((s) => { s.style.width = "16px"; s.style.height = "16px"; });
@@ -311,20 +317,6 @@
     $("#n-leads").textContent = fmt(leads);
     $("#n-ativas").textContent = fmt(ativas);
     $("#n-dms").textContent = fmt(dms);
-  }
-
-  // ------------------------------------------------------------------
-  // CALENDÁRIO (em breve)
-  // ------------------------------------------------------------------
-  function telaCalendario() {
-    $("#pagina").innerHTML = `
-      ${avisoLocalHtml()}
-      <div class="cartao vazio" style="margin-top:20px">
-        <div class="ico-grande">${ICONES.calendario}</div>
-        <h1>Calendário</h1>
-        <p>Essa área vai chegar em breve pra você planejar seus conteúdos.</p>
-        <span class="chip">Em breve</span>
-      </div>`;
   }
 
   // ------------------------------------------------------------------
@@ -716,7 +708,8 @@
   // Exporta o que o editor precisa
   // ------------------------------------------------------------------
   window.App = {
-    get sb() { return sb; }, MODO_LOCAL, esc, $, $$, toast, modal, confirmar, alerta, chamarFuncao,
+    get sb() { return sb; }, MODO_LOCAL, esc, $, $$, fmt, toast, modal, confirmar, alerta, chamarFuncao,
+    avisoLocalHtml, graficoBarras, ativarGraficos, ICONES,
     abrirBiblioteca, nomesDosArquivos, NOME_ARQ,
     recarregarLista: () => { if (location.hash.startsWith("#/instagram")) rotear(); },
   };

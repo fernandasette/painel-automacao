@@ -35,7 +35,7 @@ senhas) entra como variável de ambiente, nos passos abaixo.
 2. Abra `http://localhost:5173` no navegador.
 3. Entre com **qualquer e-mail** e **uma senha de 5 dígitos** (ex: `12345`).
 
-Isso é o **modo de teste local**: dá pra navegar no sistema todo (Início, Calendário,
+Isso é o **modo de teste local**: dá pra navegar no sistema todo (Início, Planner,
 Instagram, o editor de automação com a prévia ao vivo), mas nada é gravado. Os passos abaixo
 são pra colocar no ar de verdade, com login e dados salvos.
 
@@ -246,3 +246,59 @@ O link que vai pras marcas é a pasta `portfolio/` do site (ex: `https://SEU_USU
 4. **PDF** abre a página pronta pra "Salvar como PDF".
 
 Vídeos: até 50 MB cada (exporte em 1080p). Também dá pra colar link de Reels, TikTok ou YouTube.
+
+---
+
+## Planner (aba "Planner" do painel)
+
+- **Hoje** (`#/planner`): o dia de hoje em destaque, o próximo compromisso (com setas pra ver o
+  anterior e o seguinte e a lista do dia), o alcance dos últimos 7 ou 30 dias com as publicações
+  que mais alcançaram, a meta de posts da semana e as prévias de "O que gravar" e "Produção".
+- **Calendário** (`#/planner/calendario`): a sua Google Agenda. Criar, editar e apagar por aqui
+  muda no app Google Agenda do celular também (e vice-versa).
+
+No modo de teste local, tudo funciona com compromissos e números de exemplo.
+
+### Google Agenda: ligar uma vez (uns 15 minutos)
+
+**1. Tabela no Supabase.** No SQL Editor, rode `sql/07_google_agenda.sql`.
+
+**2. Projeto no Google Cloud.** Entre em console.cloud.google.com com a conta Google da agenda
+e crie um projeto (ex.: "Painel"). É grátis.
+
+**3. Ative a API.** Menu > APIs e serviços > Biblioteca > procure **Google Calendar API** > Ativar.
+
+**4. Tela de permissão.** Menu > APIs e serviços > **Tela de permissão OAuth** (ou "Google Auth
+Platform"):
+   - Tipo de usuário: **Externo**. Nome do app: "Painel". E-mails: o seu.
+   - Em **Público**, clique em **Publicar app** (status "Em produção").
+     **Não pule isso:** em modo "Teste" o Google derruba a conexão a cada 7 dias.
+   - Na hora de conectar vai aparecer "O Google não verificou este app". É normal (o app é só
+     seu): clique em **Avançado > Acessar Painel (não seguro)**.
+
+**5. Credencial.** Menu > APIs e serviços > **Credenciais** > Criar credenciais > **ID do cliente
+OAuth** > Tipo: **Aplicativo da Web**. Em **URIs de redirecionamento autorizados**, adicione:
+```
+https://SEU_PROJETO.supabase.co/functions/v1/google-agenda
+```
+Crie e copie o **ID do cliente** e a **Chave secreta do cliente**.
+
+**6. Segredos.** No Supabase: Edge Functions > **Secrets**, adicione:
+
+| Segredo | Valor |
+|---|---|
+| `GOOGLE_CLIENT_ID` | o ID do cliente (termina em `.apps.googleusercontent.com`) |
+| `GOOGLE_CLIENT_SECRET` | a chave secreta do cliente |
+
+(Ou coloque os dois no `supabase/segredos.env` e rode `supabase secrets set --env-file supabase/segredos.env`.)
+
+**7. Publique as funções** (a `google-agenda` já está marcada como pública no `config.toml`,
+porque o Google devolve você pra ela depois de autorizar; as ações em si exigem o login do painel):
+```
+supabase functions deploy google-agenda ig-insights
+```
+
+**8. Conecte.** No painel: **Planner > Calendário > Conectar**. Escolha a sua conta, autorize, e
+você volta pro painel com a agenda aparecendo.
+
+Pra desligar: o link **Desconectar** no rodapé do Calendário (seus compromissos continuam no Google).

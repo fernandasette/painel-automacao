@@ -1,0 +1,746 @@
+// =====================================================================
+// planner.js: aba Planner do painel.
+//   #/planner             -> Hoje (dia de hoje + próximo compromisso,
+//                            alcance 7/30 dias, metas, prévias)
+//   #/planner/calendario  -> Calendário ligado à Google Agenda
+//                            (ver, criar, editar e apagar)
+//
+// A agenda passa pela Edge Function google-agenda. No modo de teste local
+// (ou sem Supabase) tudo funciona com compromissos de exemplo guardados
+// só neste navegador.
+// =====================================================================
+(function () {
+  "use strict";
+
+  let A; // window.App (preenchido em abrir)
+  let esc, $, $$;
+  let relogio = null; // atualiza o "próximo compromisso" a cada minuto
+
+  // Cores dos eventos: as mesmas 11 do Google Agenda (colorId) + a padrão
+  const CORES = {
+    "": ["Padrão", "#FF649D"],
+    "4": ["Flamingo", "#E67C73"], "11": ["Tomate", "#D50000"], "6": ["Tangerina", "#F4511E"],
+    "5": ["Banana", "#F6BF26"], "2": ["Sálvia", "#33B679"], "10": ["Manjericão", "#0B8043"],
+    "7": ["Pavão", "#039BE5"], "9": ["Mirtilo", "#3F51B5"], "1": ["Lavanda", "#7986CB"],
+    "3": ["Uva", "#8E24AA"], "8": ["Grafite", "#616161"],
+  };
+  // ordem de exibição (o JS reordena chaves numéricas, então a ordem fica aqui)
+  const ORDEM_CORES = ["", "4", "11", "6", "5", "2", "10", "7", "9", "1", "3", "8"];
+  const corDe = (ev) => (CORES[ev.cor || ""] || CORES[""])[1];
+  // tons alegres pros gráficos e cartões
+  const TONS = ["#FF649D", "#F6BF26", "#A78BFA", "#34C38F", "#FF8A5B", "#4FA3F7"];
+
+  const SEMANA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+  const SEMANA_CURTA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+
+  // ------------------------------------------------------------------
+  // Datas
+  // ------------------------------------------------------------------
+  const pad = (n) => String(n).padStart(2, "0");
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const dia0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const maisDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const deYmd = (s) => { const [a, m, d] = String(s).slice(0, 10).split("-").map(Number); return new Date(a, m - 1, d); };
+  const mesmoDia = (a, b) => ymd(a) === ymd(b);
+  const diaLongo = (d) => `${SEMANA[d.getDay()]}, ${d.getDate()} de ${MESES[d.getMonth()]}`;
+  const inicioSemana = () => { const d = dia0(new Date()); return maisDias(d, -((d.getDay() + 6) % 7)); }; // segunda
+
+  /** Início e fim de um compromisso. No dia inteiro o fim é exclusivo (dia seguinte). */
+  function periodo(ev) {
+    if (ev.diaInteiro) return { ini: deYmd(ev.inicio), fim: deYmd(ev.fim || ev.inicio) };
+    return { ini: new Date(ev.inicio), fim: new Date(ev.fim || ev.inicio) };
+  }
+  const tocaODia = (ev, d) => { const p = periodo(ev); return p.ini < maisDias(dia0(d), 1) && p.fim > dia0(d); };
+  const ordenar = (l) => l.slice().sort((a, b) => (!!b.diaInteiro - !!a.diaInteiro) || (periodo(a).ini - periodo(b).ini));
+  function horario(ev, d) {
+    if (ev.diaInteiro) return "Dia todo";
+    const p = periodo(ev);
+    const a = d && !mesmoDia(p.ini, d) ? "antes" : hm(p.ini);
+    const b = d && !mesmoDia(new Date(p.fim - 1), d) ? "depois" : hm(p.fim);
+    return `${a} – ${b}`;
+  }
+  const numCurto = (n) => Number(n || 0).toLocaleString("pt-BR", { notation: n >= 10000 ? "compact" : "standard", maximumFractionDigits: 1 });
+
+  // ------------------------------------------------------------------
+  // Agenda: Google (produção) ou exemplo (modo local)
+  // ------------------------------------------------------------------
+  const demo = () => A.MODO_LOCAL || !A.sb;
+  const CHAVE_DEMO = "planner_demo_agenda";
+
+  function eventosDemo() {
+    const hoje = dia0(new Date());
+    try {
+      const s = JSON.parse(localStorage.getItem(CHAVE_DEMO) || "null");
+      if (s && s.dia === ymd(hoje) && Array.isArray(s.lista)) return s.lista;
+    } catch { /* recria */ }
+    const em = (d, h, m) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).toISOString();
+    const am = maisDias(hoje, 1);
+    const lista = [
+      { id: "d1", titulo: "Gravar unboxing da publi", inicio: em(hoje, 10, 0), fim: em(hoje, 11, 30), local: "Em casa", cor: "4" },
+      { id: "d2", titulo: "Academia", inicio: em(hoje, 12, 0), fim: em(hoje, 14, 30), local: "", cor: "2" },
+      { id: "d3", titulo: "Call com a marca", inicio: em(hoje, 16, 0), fim: em(hoje, 16, 30), local: "Google Meet", cor: "7" },
+      { id: "d4", titulo: "Postar o reels", inicio: em(hoje, 19, 0), fim: em(hoje, 19, 30), local: "", cor: "5" },
+      { id: "d5", titulo: "Lugares em BH: gravar o café", inicio: em(am, 9, 30), fim: em(am, 11, 0), local: "Savassi", cor: "6" },
+      { id: "d6", titulo: "Entregar roteiro da campanha", diaInteiro: true, inicio: ymd(maisDias(hoje, 3)), fim: ymd(maisDias(hoje, 4)), cor: "3" },
+      { id: "d7", titulo: "Compras do mês (vlog)", inicio: em(maisDias(hoje, 5), 15, 0), fim: em(maisDias(hoje, 5), 17, 0), local: "Atacadão", cor: "" },
+    ];
+    guardarDemo(lista);
+    return lista;
+  }
+  const guardarDemo = (lista) => localStorage.setItem(CHAVE_DEMO, JSON.stringify({ dia: ymd(dia0(new Date())), lista }));
+
+  /** Formulário -> evento (mesma regra da função do servidor). */
+  function dadosParaEvento(d) {
+    const base = { id: d.id || "d" + Date.now(), titulo: d.titulo, local: d.local, descricao: d.descricao, cor: d.cor };
+    if (d.diaInteiro) return { ...base, diaInteiro: true, inicio: d.data, fim: ymd(maisDias(deYmd(d.dataFim >= d.data ? d.dataFim : d.data), 1)) };
+    const ini = new Date(`${d.data}T${d.inicio}:00`);
+    let fim = new Date(`${d.data}T${d.fim}:00`);
+    if (fim <= ini) fim = new Date(fim.getTime() + 864e5);
+    return { ...base, diaInteiro: false, inicio: ini.toISOString(), fim: fim.toISOString() };
+  }
+
+  const Agenda = {
+    async status() {
+      if (demo()) return { demo: true, configurado: true, conectado: true };
+      return A.chamarFuncao("google-agenda", { acao: "status" });
+    },
+    async eventos(de, ate) {
+      if (demo()) return { eventos: eventosDemo().filter((ev) => { const p = periodo(ev); return p.ini < ate && p.fim > de; }) };
+      return A.chamarFuncao("google-agenda", { acao: "eventos", de: de.toISOString(), ate: ate.toISOString() });
+    },
+    async salvar(dados) {
+      if (demo()) {
+        const lista = eventosDemo().filter((e) => e.id !== dados.id);
+        lista.push(dadosParaEvento(dados));
+        guardarDemo(lista);
+        return { ok: true };
+      }
+      return A.chamarFuncao("google-agenda", { acao: "salvar", evento: dados });
+    },
+    async apagar(id) {
+      if (demo()) { guardarDemo(eventosDemo().filter((e) => e.id !== id)); return { ok: true }; }
+      return A.chamarFuncao("google-agenda", { acao: "apagar", id });
+    },
+  };
+
+  // ------------------------------------------------------------------
+  // Formulário de compromisso (novo / editar)
+  // ------------------------------------------------------------------
+  async function formEvento(ev, diaPadrao) {
+    const novo = !ev;
+    const p = ev ? periodo(ev) : null;
+    const d0 = p ? p.ini : diaPadrao || new Date();
+    let ini = "09:00", fim = "10:00";
+    if (p && !ev.diaInteiro) { ini = hm(p.ini); fim = hm(p.fim); }
+    else if (!p && mesmoDia(d0, new Date())) {
+      const h = Math.min(new Date().getHours() + 1, 22);
+      ini = `${pad(h)}:00`; fim = `${pad(h + 1)}:00`;
+    }
+    const ate = ev && ev.diaInteiro ? ymd(maisDias(p.fim, -1)) : ymd(d0);
+    const cor = ev ? ev.cor || "" : "";
+
+    return A.modal(`
+      <form class="pl-form ${ev && ev.diaInteiro ? "dia-todo" : ""}" id="pl-form" novalidate>
+        <h2>${novo ? "Novo compromisso" : "Editar compromisso"}</h2>
+        ${demo() ? `<p class="pequeno" style="margin:4px 0 0">Modo de exemplo: fica só neste navegador.</p>` : ""}
+        <div class="grupo" style="margin-top:16px"><label for="pl-tit">O quê</label>
+          <input class="campo" id="pl-tit" maxlength="300" value="${esc(ev ? ev.titulo : "")}" placeholder="Ex.: Gravar o reels da publi" autocomplete="off"></div>
+        <div class="grupo"><label class="interruptor"><input type="checkbox" id="pl-todo" ${ev && ev.diaInteiro ? "checked" : ""}><span class="trilho"></span><span class="txt"><b>Dia todo</b></span></label></div>
+        <div class="pl-form-linha">
+          <div class="grupo"><label for="pl-data">Dia</label><input class="campo" type="date" id="pl-data" value="${ymd(d0)}"></div>
+          <div class="grupo pl-so-hora"><label for="pl-ini">Começa</label><input class="campo" type="time" id="pl-ini" value="${ini}"></div>
+          <div class="grupo pl-so-hora"><label for="pl-fim">Termina</label><input class="campo" type="time" id="pl-fim" value="${fim}"></div>
+          <div class="grupo pl-so-dia"><label for="pl-ate">Até</label><input class="campo" type="date" id="pl-ate" value="${ate}"></div>
+        </div>
+        <div class="grupo"><label for="pl-local">Onde <span class="muted">(opcional)</span></label>
+          <input class="campo" id="pl-local" maxlength="500" value="${esc(ev ? ev.local : "")}" placeholder="Endereço, loja, link da call..."></div>
+        <div class="grupo"><label for="pl-desc">Anotações <span class="muted">(opcional)</span></label>
+          <textarea class="campo" id="pl-desc" maxlength="5000">${esc(ev ? ev.descricao : "")}</textarea></div>
+        <div class="grupo"><span class="rotulo">Cor</span>
+          <div class="pl-cores">${ORDEM_CORES.map((id) => [id, CORES[id]]).map(([id, [nome, hex]]) => `
+            <label class="pl-cor" title="${nome}"><input type="radio" name="pl-cor" value="${id}" ${id === cor ? "checked" : ""} aria-label="${nome}"><span style="background:${hex}"></span></label>`).join("")}
+          </div></div>
+        <p class="erro-login" id="pl-erro" role="alert"></p>
+        <div class="acoes">
+          ${novo ? "" : `<button type="button" class="btn fantasma perigo" data-apagar style="margin-right:auto">Apagar</button>`}
+          <button type="button" class="btn" data-acao="fim:cancelar">Cancelar</button>
+          <button type="submit" class="btn primario" id="pl-salvar">Salvar</button>
+        </div>
+      </form>`, {
+      aoAbrir: (el, fechar) => {
+        const form = $("#pl-form", el);
+        const erro = $("#pl-erro", el);
+        if (novo) setTimeout(() => $("#pl-tit", el).focus(), 30);
+        $("#pl-todo", el).addEventListener("change", (e) => form.classList.toggle("dia-todo", e.target.checked));
+        $("#pl-data", el).addEventListener("change", (e) => { if ($("#pl-ate", el).value < e.target.value) $("#pl-ate", el).value = e.target.value; });
+
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          erro.textContent = "";
+          const dados = {
+            id: ev ? ev.id : undefined,
+            titulo: $("#pl-tit", el).value.trim(),
+            diaInteiro: $("#pl-todo", el).checked,
+            data: $("#pl-data", el).value,
+            dataFim: $("#pl-ate", el).value,
+            inicio: $("#pl-ini", el).value,
+            fim: $("#pl-fim", el).value,
+            local: $("#pl-local", el).value.trim(),
+            descricao: $("#pl-desc", el).value.trim(),
+            cor: (form.querySelector("input[name=pl-cor]:checked") || {}).value || "",
+          };
+          if (!dados.titulo) { erro.textContent = "Dê um nome pro compromisso."; $("#pl-tit", el).focus(); return; }
+          if (!dados.data) { erro.textContent = "Escolha o dia."; return; }
+          if (!dados.diaInteiro && (!dados.inicio || !dados.fim)) { erro.textContent = "Preencha o horário."; return; }
+          const btn = $("#pl-salvar", el);
+          btn.disabled = true; btn.textContent = "Salvando...";
+          const r = await Agenda.salvar(dados);
+          btn.disabled = false; btn.textContent = "Salvar";
+          if (!r || r.erro) { erro.textContent = "Não deu pra salvar: " + ((r && r.erro) || "erro"); return; }
+          A.toast(novo ? "Compromisso criado ✓" : "Compromisso atualizado ✓");
+          fechar("salvo");
+        });
+
+        const bApagar = $("[data-apagar]", el);
+        if (bApagar) bApagar.addEventListener("click", async () => {
+          if (!(await A.confirmar("Apagar compromisso?", `"${ev.titulo}" sai da sua agenda (e do app do celular também).`, { sim: "Apagar", perigo: true }))) return;
+          const r = await Agenda.apagar(ev.id);
+          if (!r || r.erro) { erro.textContent = "Não deu pra apagar: " + ((r && r.erro) || "erro"); return; }
+          A.toast("Compromisso apagado");
+          fechar("apagado");
+        });
+      },
+    });
+  }
+
+  /** Aviso/CTA de conexão com o Google. */
+  function htmlConexao(st, compacto) {
+    if (st.demo) {
+      return compacto ? "" : `<div class="aviso info"><span class="ico">i</span><div>Modo de exemplo: esses compromissos são de mentirinha e ficam só neste navegador. No painel no ar, aqui aparece a sua Google Agenda de verdade.</div></div>`;
+    }
+    if (st.erro && !st.desconectado) return `<div class="aviso amarelo"><span class="ico">!</span><div>Não deu pra falar com a agenda agora: ${esc(st.erro)}</div></div>`;
+    if (st.configurado === false) {
+      return `<div class="aviso amarelo"><span class="ico">!</span><div>A conexão com o Google ainda não foi configurada (faltam as chaves <b>GOOGLE_CLIENT_ID</b> e <b>GOOGLE_CLIENT_SECRET</b>). O passo a passo está no LEIA-ME, na seção <b>Google Agenda</b>.</div></div>`;
+    }
+    if (!st.conectado) {
+      return `
+        <div class="pl-conectar ${compacto ? "compacto" : ""}">
+          <div class="pl-conectar-ico">${ICONE_GOOGLE}</div>
+          <div class="pl-conectar-txt"><b>Conecte sua Google Agenda</b><span>Você vê, cria e edita compromissos por aqui, e tudo aparece no app do celular também.</span></div>
+          <button class="btn primario" data-conectar>Conectar</button>
+        </div>`;
+    }
+    return "";
+  }
+  const ICONE_GOOGLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3" fill="#fff" stroke="#E0D6D1"/><path d="M3 8.5h18" stroke="#E0D6D1"/><rect x="7" y="2.5" width="2" height="4" rx="1" fill="#9A9093"/><rect x="15" y="2.5" width="2" height="4" rx="1" fill="#9A9093"/><text x="12" y="18.2" text-anchor="middle" font-size="8.5" font-weight="700" fill="#4285F4" font-family="Arial">31</text></svg>';
+
+  async function conectarGoogle(btn) {
+    if (btn) { btn.disabled = true; btn.textContent = "Abrindo o Google..."; }
+    const u = new URL(location.href);
+    u.searchParams.delete("google");
+    u.hash = "#/planner/calendario";
+    const r = await A.chamarFuncao("google-agenda", { acao: "conectar", voltar: u.toString() });
+    if (r && r.url) { location.href = r.url; return; }
+    if (btn) { btn.disabled = false; btn.textContent = "Conectar"; }
+    A.toast("Não deu pra conectar: " + ((r && r.erro) || "erro"));
+  }
+
+  function ligarConexao(box, aoMudar) {
+    box.addEventListener("click", async (e) => {
+      const c = e.target.closest("[data-conectar]");
+      if (c) return conectarGoogle(c);
+      if (e.target.closest("[data-desconectar]")) {
+        if (!(await A.confirmar("Desconectar a Google Agenda?", "Seus compromissos continuam no Google. O painel só para de mostrar e editar.", { sim: "Desconectar", perigo: true }))) return;
+        const r = await A.chamarFuncao("google-agenda", { acao: "desconectar" });
+        A.toast(r && r.ok ? "Agenda desconectada" : "Não deu pra desconectar: " + ((r && r.erro) || "erro"));
+        if (aoMudar) aoMudar();
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // HOJE
+  // ------------------------------------------------------------------
+  const hojeEstado = { eventos: [], diaTodo: [], amanha: null, idx: 0, manual: false };
+
+  function saudacao() {
+    const h = new Date().getHours();
+    return h < 5 ? "Boa noite" : h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+  }
+
+  function telaHoje(pag) {
+    const hoje = new Date();
+    pag.innerHTML = `
+      ${A.avisoLocalHtml()}
+      <div class="cabecalho"><div><h1>${saudacao()} ✨</h1><p class="sub">Seu dia, seus números e o que vem por aí.</p></div></div>
+      <div class="pl-grade">
+        <div class="pl-esq">
+        <section class="pl-card pl-hoje" aria-label="Hoje">
+          <div class="pl-data">
+            <span class="pl-data-semana">${SEMANA[hoje.getDay()]}</span>
+            <span class="pl-data-num">${hoje.getDate()}</span>
+            <span class="pl-data-mes">de ${MESES[hoje.getMonth()]}</span>
+          </div>
+          <div class="pl-prox" id="pl-prox"><p class="muted">Carregando sua agenda...</p></div>
+          <div class="pl-linha" id="pl-linha"></div>
+        </section>
+
+        <section class="pl-card pl-metas" aria-label="Metas da semana">
+          <div class="pl-card-topo"><h3>Metas da semana</h3><button class="btn fantasma pequeno" data-meta>Mudar meta</button></div>
+          <div id="pl-metas"><p class="muted">Carregando...</p></div>
+        </section>
+
+        <section class="pl-card pl-ideias" aria-label="O que gravar essa semana">
+          <div class="pl-card-topo"><h3>O que gravar essa semana</h3><span class="pl-selo">Em breve</span></div>
+          <div class="pl-ideias-vazio">
+            <span class="pl-emoji" aria-hidden="true">💡</span>
+            <p>Ideias geradas a partir dos posts que mais deram certo e das perguntas que aparecem nos seus comentários.</p>
+          </div>
+        </section>
+
+        </div>
+        <section class="pl-card pl-alcance" aria-label="Alcance">
+          <div class="pl-card-topo">
+            <h3>Alcance das últimas publicações</h3>
+            <div class="segmentos" role="group" aria-label="Período">
+              ${[7, 30].map((d) => `<button type="button" data-dias="${d}" class="${d === diasAlcance() ? "ativo" : ""}">${d} dias</button>`).join("")}
+            </div>
+          </div>
+          <div id="pl-alcance"><p class="muted">Carregando...</p></div>
+        </section>
+
+        <section class="pl-card pl-producao" aria-label="Produção">
+          <div class="pl-card-topo"><h3>Produção</h3><span class="pl-selo">Em breve</span></div>
+          <div class="pl-kanban-mini">
+            ${[["Ideia", "#EDE7FF", "#7C5CE0"], ["Roteiro", "#FFF6C9", "#A77D00"], ["Gravar", "#FFE4EE", "#D93A77"], ["Editar", "#FFE9DC", "#D2622B"], ["Publicado", "#DDF6EA", "#1F8A5B"]]
+              .map(([n, bg, tx]) => `<div class="pl-col" style="--bg:${bg};--tx:${tx}"><b>${n}</b><span>0</span><i></i><i></i></div>`).join("")}
+          </div>
+          <p class="pequeno" style="margin:10px 0 0">Seus conteúdos e publis num quadro estilo Trello, com prazos que aparecem aqui no Hoje.</p>
+        </section>
+      </div>`;
+
+    pag.onclick = aoClicarHoje;
+    carregarAgendaHoje();
+    carregarAlcance();
+    clearInterval(relogio);
+    relogio = setInterval(() => {
+      if (!$("#pl-prox")) { clearInterval(relogio); return; }
+      if (!hojeEstado.manual) desenharProx();
+    }, 60_000);
+  }
+
+  async function aoClicarHoje(e) {
+    const pag = e.currentTarget;
+    const nav = e.target.closest("[data-nav]");
+    if (nav) {
+      const max = maxIdx();
+      hojeEstado.idx = Math.max(0, Math.min(max, hojeEstado.idx + Number(nav.dataset.nav)));
+      hojeEstado.manual = true;
+      return desenharProx();
+    }
+    if (e.target.closest("[data-voltar-agora]")) { hojeEstado.manual = false; return desenharProx(); }
+    const evBtn = e.target.closest("[data-ev]");
+    if (evBtn) {
+      const ev = [...hojeEstado.eventos, ...hojeEstado.diaTodo, hojeEstado.amanha].find((x) => x && x.id === evBtn.dataset.ev);
+      if (ev && (await formEvento(ev))) carregarAgendaHoje();
+      return;
+    }
+    if (e.target.closest("[data-novo]")) { if (await formEvento(null)) carregarAgendaHoje(); return; }
+    const d = e.target.closest("[data-dias]");
+    if (d) {
+      localStorage.setItem("planner_dias", d.dataset.dias);
+      $$("[data-dias]", pag).forEach((b) => b.classList.toggle("ativo", b === d));
+      return carregarAlcance();
+    }
+    if (e.target.closest("[data-meta]")) return mudarMeta();
+  }
+
+  async function carregarAgendaHoje() {
+    const box = $("#pl-prox");
+    if (!box) return;
+    const st = await Agenda.status();
+    if (!box.isConnected) return;
+    if (!st || !st.conectado) {
+      box.innerHTML = htmlConexao(st || {}, true) || `<p class="muted">Agenda indisponível.</p>`;
+      ligarConexaoUmaVez(box, carregarAgendaHoje);
+      return;
+    }
+    const de = dia0(new Date());
+    const r = await Agenda.eventos(de, maisDias(de, 2));
+    if (!box.isConnected) return;
+    if (!r || r.erro) {
+      box.innerHTML = r && r.desconectado ? htmlConexao({ configurado: true, conectado: false }, true) : `<div class="aviso amarelo"><span class="ico">!</span><div>Não deu pra ler a agenda: ${esc((r && r.erro) || "erro")}</div></div>`;
+      ligarConexaoUmaVez(box, carregarAgendaHoje);
+      return;
+    }
+    const lista = ordenar(r.eventos || []);
+    const doDia = lista.filter((ev) => tocaODia(ev, de));
+    hojeEstado.eventos = doDia.filter((ev) => !ev.diaInteiro);
+    hojeEstado.diaTodo = doDia.filter((ev) => ev.diaInteiro);
+    hojeEstado.amanha = lista.find((ev) => !ev.diaInteiro && !tocaODia(ev, de) && tocaODia(ev, maisDias(de, 1))) || null;
+    hojeEstado.manual = false;
+    desenharProx();
+  }
+  function ligarConexaoUmaVez(box, aoMudar) {
+    if (box.dataset.ligado) return;
+    box.dataset.ligado = "1";
+    ligarConexao(box, aoMudar);
+  }
+
+  /** Índice do próximo compromisso (ou -1 se o dia já acabou). */
+  const idxAgora = () => hojeEstado.eventos.findIndex((ev) => periodo(ev).fim > new Date());
+  // depois do último compromisso existe a "tela" de fim do dia (quando ele já acabou)
+  const maxIdx = () => (idxAgora() === -1 ? hojeEstado.eventos.length : hojeEstado.eventos.length - 1);
+
+  function desenharProx() {
+    const box = $("#pl-prox");
+    if (!box) return;
+    const l = hojeEstado.eventos;
+    const agora = new Date();
+    if (!hojeEstado.manual) { const i = idxAgora(); hojeEstado.idx = i === -1 ? l.length : i; }
+    const i = hojeEstado.idx;
+    const ev = l[i];
+
+    const diaTodo = hojeEstado.diaTodo.length
+      ? `<div class="pl-dia-todo">${hojeEstado.diaTodo.map((x) => `<button class="pl-tag-ev" data-ev="${esc(x.id)}" style="--cor:${corDe(x)}">${esc(x.titulo)}</button>`).join("")}</div>`
+      : "";
+    const amanha = hojeEstado.amanha
+      ? `<button class="pl-amanha" data-ev="${esc(hojeEstado.amanha.id)}"><span>Amanhã</span> ${hm(periodo(hojeEstado.amanha).ini)} · ${esc(hojeEstado.amanha.titulo)}</button>`
+      : "";
+    const acoes = `
+      <div class="pl-prox-acoes">
+        <button class="btn primario pequeno" data-novo>+ Compromisso</button>
+        <a class="btn pequeno" href="#/planner/calendario">Ver agenda</a>
+      </div>`;
+
+    if (!l.length) {
+      desenharLinha(null);
+      box.innerHTML = `
+        <span class="rotulo">Hoje</span>
+        ${diaTodo}
+        <div class="pl-livre"><b>Dia livre por aqui 🌿</b><span>Nenhum compromisso com horário hoje.</span></div>
+        ${amanha}${acoes}`;
+      return;
+    }
+
+    let rotulo, corpo;
+    if (!ev) {
+      rotulo = "Hoje";
+      corpo = `<div class="pl-livre"><b>Nada mais por hoje ✨</b><span>Você passou por ${l.length} compromisso${l.length > 1 ? "s" : ""}.</span></div>${amanha}`;
+    } else {
+      const p = periodo(ev);
+      rotulo = p.ini <= agora && p.fim > agora ? "Acontecendo agora" : p.fim <= agora ? "Já passou" : i === idxAgora() ? "Próximo compromisso" : "Mais tarde";
+      corpo = `
+        <button class="pl-ev" data-ev="${esc(ev.id)}" style="--cor:${corDe(ev)}" title="Abrir compromisso">
+          <span class="pl-ev-hora">${horario(ev, agora)}</span>
+          <b class="pl-ev-tit">${esc(ev.titulo)}</b>
+          ${ev.local ? `<span class="pl-ev-local">📍 ${esc(ev.local)}</span>` : ""}
+        </button>`;
+    }
+    desenharLinha(ev);
+    const pos = ev ? `${i + 1} de ${l.length} hoje` : `${l.length} hoje`;
+    box.innerHTML = `
+      <div class="pl-prox-topo">
+        <span class="rotulo ${rotulo === "Acontecendo agora" ? "pl-ao-vivo" : ""}">${rotulo}</span>
+        <div class="pl-nav">
+          ${hojeEstado.manual ? `<button class="btn fantasma pequeno" data-voltar-agora>Agora</button>` : ""}
+          <button class="pl-seta" data-nav="-1" aria-label="Compromisso anterior" ${i <= 0 ? "disabled" : ""}>‹</button>
+          <span class="pl-pos">${pos}</span>
+          <button class="pl-seta" data-nav="1" aria-label="Próximo compromisso" ${i >= maxIdx() ? "disabled" : ""}>›</button>
+        </div>
+      </div>
+      ${diaTodo}${corpo}${acoes}`;
+  }
+
+  /** Todos os compromissos de hoje, em lista (o que está em destaque fica marcado). */
+  function desenharLinha(atual) {
+    const box = $("#pl-linha");
+    if (!box) return;
+    const l = hojeEstado.eventos;
+    if (l.length < 2) { box.innerHTML = ""; return; }
+    const agora = new Date();
+    box.innerHTML = `
+      <span class="rotulo">Agenda de hoje</span>
+      ${l.map((ev) => {
+        const p = periodo(ev);
+        const cls = [ev === atual && "atual", p.fim <= agora && "passou"].filter(Boolean).join(" ");
+        return `<button class="pl-linha-ev ${cls}" data-ev="${esc(ev.id)}" style="--cor:${corDe(ev)}">
+          <span class="pl-linha-hora">${mesmoDia(p.ini, agora) ? hm(p.ini) : "antes"}</span><i></i><span class="pl-linha-tit">${esc(ev.titulo)}</span></button>`;
+      }).join("")}`;
+  }
+
+  // ---------- Alcance ----------
+  const diasAlcance = () => (localStorage.getItem("planner_dias") === "7" ? 7 : 30);
+
+  function alcanceDemo(dias) {
+    const serie = [], hoje = dia0(new Date());
+    for (let k = dias - 1; k >= 0; k--) {
+      const d = maisDias(hoje, -k);
+      const v = Math.round(9000 + 7000 * Math.sin(k / 2.3) ** 2 + (k % 5 === 0 ? 22000 : 0) + (k * 37) % 4000);
+      serie.push({ dia: ymd(d), valor: v });
+    }
+    const tipos = ["Reels", "Carrossel", "Reels", "Foto", "Reels", "Carrossel", "Reels"];
+    const legendas = ["Diário de obra: o piso chegou!", "5 lugares pra conhecer em BH", "Compras do mês do casal", "Look do dia", "Minha rotina de skincare", "Organizando a cozinha", "Unboxing da publi"];
+    const posts = tipos.map((t, k) => ({ id: "p" + k, tipo: t, legenda: legendas[k], miniatura: "", link: "", data: maisDias(hoje, -k * Math.max(1, Math.floor(dias / 8))).toISOString(), alcance: Math.round(60000 / (k + 1.4) + (k % 2) * 5000) }))
+      .filter((p) => new Date(p.data) >= maisDias(hoje, -dias));
+    return { conectado: true, demo: true, dias, serie, total: Math.round(serie.reduce((s, x) => s + x.valor, 0) * 0.7), posts };
+  }
+
+  async function carregarAlcance() {
+    const box = $("#pl-alcance");
+    if (!box) return;
+    const dias = diasAlcance();
+    box.innerHTML = `<p class="muted">Carregando...</p>`;
+    const d = demo() ? alcanceDemo(dias) : await A.chamarFuncao("ig-insights", { modo: "alcance", dias });
+    if (!box.isConnected || dias !== diasAlcance()) return;
+    if (!d || d.erro || !d.conectado) {
+      box.innerHTML = `<div class="pl-vazio-mini"><span class="pl-emoji">📊</span><p>${esc(d && d.erro && d.erro !== "sem_supabase" ? "Ainda não deu pra ler o Instagram: " + d.erro : "Conecte o Instagram (veja o LEIA-ME) pra ver o alcance aqui.")}</p></div>`;
+      desenharMetas(null);
+      return;
+    }
+    // a função antiga (antes de publicar a nova) devolve só "alcance" de 15 dias
+    const serie = d.serie || d.alcance || [];
+    const total = typeof d.total === "number" ? d.total : serie.reduce((s, x) => s + (x.valor || 0), 0);
+    const posts = (d.posts || []).filter((p) => typeof p.alcance === "number");
+    const top = posts.slice().sort((a, b) => b.alcance - a.alcance).slice(0, 5);
+    const maxP = Math.max(1, ...top.map((p) => p.alcance));
+    const dataBR = (iso) => { const x = new Date(iso); return `${pad(x.getDate())}/${pad(x.getMonth() + 1)}`; };
+
+    box.innerHTML = `
+      ${d.demo ? `<p class="pequeno pl-demo">Números de exemplo (modo de teste)</p>` : ""}
+      <div class="pl-alcance-num">
+        <span class="pl-grande">${A.fmt(total)}</span>
+        <span class="pequeno">contas alcançadas nos últimos ${dias} dias${d.posts ? ` · ${d.posts.length} publicaç${d.posts.length === 1 ? "ão" : "ões"}` : ""}</span>
+      </div>
+      ${A.graficoBarras(serie, "contas alcançadas")}
+      ${top.length ? `
+        <div class="pl-posts">
+          <div class="rotulo">Publicações que mais alcançaram</div>
+          ${top.map((p, k) => `
+            <${p.link ? `a href="${esc(p.link)}" target="_blank" rel="noopener"` : "div"} class="pl-post">
+              <span class="pl-post-mini" style="--tom:${TONS[k % TONS.length]}">${p.miniatura ? `<img src="${esc(p.miniatura)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : esc(p.tipo.slice(0, 1))}</span>
+              <span class="pl-post-info">
+                <span class="pl-post-tit"><b>${esc(p.tipo)}</b> · ${dataBR(p.data)}${p.legenda ? ` · ${esc(p.legenda)}` : ""}</span>
+                <span class="pl-barra"><i style="width:${Math.max(4, Math.round((p.alcance / maxP) * 100))}%;background:${TONS[k % TONS.length]}"></i></span>
+              </span>
+              <span class="pl-post-num">${numCurto(p.alcance)}</span>
+            </${p.link ? "a" : "div"}>`).join("")}
+        </div>` : ""}`;
+    A.ativarGraficos(box);
+    desenharMetas(d.posts || null);
+  }
+
+  // ---------- Metas ----------
+  const metaIG = () => Math.max(1, Number(localStorage.getItem("planner_meta_ig")) || 5);
+
+  function desenharMetas(posts) {
+    const box = $("#pl-metas");
+    if (!box) return;
+    if (!posts) { box.innerHTML = `<p class="pequeno">As metas aparecem quando o Instagram estiver conectado.</p>`; return; }
+    const meta = metaIG();
+    const feitos = posts.filter((p) => new Date(p.data) >= inicioSemana()).length;
+    const pct = Math.min(1, feitos / meta);
+    const R = 34, C = 2 * Math.PI * R;
+    const falta = Math.max(0, meta - feitos);
+    box.innerHTML = `
+      <div class="pl-meta">
+        <svg class="pl-anel" viewBox="0 0 84 84" role="img" aria-label="${feitos} de ${meta} posts">
+          <circle cx="42" cy="42" r="${R}" class="pl-anel-fundo"/>
+          <circle cx="42" cy="42" r="${R}" class="pl-anel-cheio" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>
+          <text x="42" y="47" text-anchor="middle">${feitos}/${meta}</text>
+        </svg>
+        <div class="pl-meta-txt">
+          <b>Posts no Instagram</b>
+          <span>${falta ? `Faltam ${falta} pra bater a meta da semana.` : "Meta da semana batida! 🎉"}</span>
+          <span class="pequeno">Contando desde segunda.</span>
+        </div>
+      </div>
+      <p class="pequeno pl-meta-obs">TikTok e YouTube entram junto com o quadro de Produção.</p>`;
+  }
+
+  async function mudarMeta() {
+    let valor = metaIG();
+    const r = await A.modal(`
+      <h2>Meta de posts por semana</h2>
+      <p class="sub" style="margin-top:6px">Quantos posts no Instagram você quer fazer por semana?</p>
+      <div class="grupo" style="margin-top:14px"><input class="campo" type="number" id="pl-meta-n" min="1" max="50" value="${valor}" style="max-width:120px"></div>
+      <div class="acoes"><button class="btn" data-acao="fim:cancelar">Cancelar</button><button class="btn primario" data-acao="fim:ok">Salvar</button></div>`, {
+      aoAbrir: (el, fechar) => {
+        const i = $("#pl-meta-n", el);
+        i.focus(); i.select();
+        i.addEventListener("input", () => { valor = i.value; });
+        i.addEventListener("keydown", (e) => { if (e.key === "Enter") { valor = i.value; fechar("ok"); } });
+      },
+    });
+    const n = Math.round(Number(valor));
+    if (r === "ok" && n >= 1 && n <= 50) { localStorage.setItem("planner_meta_ig", String(n)); carregarAlcance(); }
+  }
+
+  // ------------------------------------------------------------------
+  // CALENDÁRIO
+  // ------------------------------------------------------------------
+  const cal = { mes: null, sel: null, eventos: [], st: null };
+
+  async function telaCalendario(pag) {
+    const hoje = dia0(new Date());
+    cal.mes = cal.mes || new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+    cal.sel = cal.sel || hoje;
+    cal.eventos = [];
+    pag.innerHTML = `
+      ${A.avisoLocalHtml()}
+      <div class="cabecalho">
+        <div><h1>Calendário</h1><p class="sub">Sua Google Agenda: o que você muda aqui muda no app do celular também.</p></div>
+        <button class="btn primario" data-novo>+ Novo compromisso</button>
+      </div>
+      <div id="pl-conexao"></div>
+      <div class="pl-cal-layout">
+        <section class="pl-card pl-cal">
+          <div class="pl-cal-topo">
+            <h2 id="pl-mes-tit"></h2>
+            <div class="pl-cal-nav">
+              <button class="btn pequeno" data-hoje>Hoje</button>
+              <button class="pl-seta" data-mes="-1" aria-label="Mês anterior">‹</button>
+              <button class="pl-seta" data-mes="1" aria-label="Próximo mês">›</button>
+            </div>
+          </div>
+          <div class="pl-cal-semana">${SEMANA_CURTA.map((s) => `<span>${s}</span>`).join("")}</div>
+          <div class="pl-cal-grade" id="pl-grade"></div>
+        </section>
+        <section class="pl-card pl-dia" id="pl-dia" aria-live="polite"></section>
+      </div>
+      <p class="pequeno pl-conectado" id="pl-conectado"></p>`;
+
+    ligarConexao($("#pl-conexao"), () => telaCalendario(pag));
+    ligarConexao($("#pl-conectado"), () => telaCalendario(pag));
+    pag.onclick = async (e) => {
+      const m = e.target.closest("[data-mes]");
+      if (m) { cal.mes = new Date(cal.mes.getFullYear(), cal.mes.getMonth() + Number(m.dataset.mes), 1); return carregarMes(); }
+      if (e.target.closest("[data-hoje]")) {
+        const h = dia0(new Date());
+        cal.sel = h;
+        const mudou = cal.mes.getMonth() !== h.getMonth() || cal.mes.getFullYear() !== h.getFullYear();
+        cal.mes = new Date(h.getFullYear(), h.getMonth(), 1);
+        return mudou ? carregarMes() : (desenharGrade(), desenharDia());
+      }
+      const cel = e.target.closest("[data-dia]");
+      if (cel) {
+        cal.sel = deYmd(cel.dataset.dia);
+        if (cal.sel.getMonth() !== cal.mes.getMonth()) { cal.mes = new Date(cal.sel.getFullYear(), cal.sel.getMonth(), 1); return carregarMes(); }
+        desenharGrade(); desenharDia();
+        if (window.innerWidth < 760) $("#pl-dia").scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      const evb = e.target.closest("[data-ev]");
+      if (evb) {
+        const ev = cal.eventos.find((x) => x.id === evb.dataset.ev);
+        if (ev && (await formEvento(ev))) carregarMes();
+        return;
+      }
+      if (e.target.closest("[data-novo]")) {
+        if (cal.st && !cal.st.conectado) { A.toast("Conecte a Google Agenda primeiro"); return; }
+        const noDia = e.target.closest("[data-novo-dia]");
+        if (await formEvento(null, noDia ? cal.sel : undefined)) carregarMes();
+      }
+    };
+
+    desenharGrade(); desenharDia();
+    cal.st = await Agenda.status();
+    if (!$("#pl-grade")) return;
+    $("#pl-conexao").innerHTML = htmlConexao(cal.st || {}, false);
+    if (cal.st && cal.st.conectado) {
+      if (!cal.st.demo && cal.st.email) $("#pl-conectado").innerHTML = `Conectado como <b>${esc(cal.st.email)}</b> · <button class="link-btn" data-desconectar>Desconectar</button>`;
+      carregarMes();
+    }
+  }
+
+  function faixaDoMes() {
+    const prim = cal.mes;
+    const ini = maisDias(prim, -prim.getDay());
+    const diasNoMes = new Date(prim.getFullYear(), prim.getMonth() + 1, 0).getDate();
+    const semanas = Math.ceil((prim.getDay() + diasNoMes) / 7);
+    return { ini, fim: maisDias(ini, semanas * 7), semanas };
+  }
+
+  async function carregarMes() {
+    desenharGrade();
+    if (!cal.st || !cal.st.conectado) return;
+    const { ini, fim } = faixaDoMes();
+    const pedido = ymd(cal.mes);
+    $("#pl-grade").classList.add("carregando");
+    const r = await Agenda.eventos(ini, fim);
+    const grade = $("#pl-grade");
+    if (!grade || pedido !== ymd(cal.mes)) return; // trocou de mês no meio
+    grade.classList.remove("carregando");
+    if (!r || r.erro) {
+      if (r && r.desconectado) { cal.st = { configurado: true, conectado: false }; $("#pl-conexao").innerHTML = htmlConexao(cal.st, false); $("#pl-conectado").innerHTML = ""; }
+      else A.toast("Não deu pra ler a agenda: " + ((r && r.erro) || "erro"));
+      cal.eventos = [];
+    } else cal.eventos = ordenar(r.eventos || []);
+    desenharGrade(); desenharDia();
+  }
+
+  function desenharGrade() {
+    const grade = $("#pl-grade");
+    if (!grade) return;
+    $("#pl-mes-tit").textContent = `${MESES[cal.mes.getMonth()]} ${cal.mes.getFullYear()}`;
+    const { ini, semanas } = faixaDoMes();
+    const hoje = dia0(new Date());
+    let html = "";
+    for (let k = 0; k < semanas * 7; k++) {
+      const d = maisDias(ini, k);
+      const evs = cal.eventos.filter((ev) => tocaODia(ev, d));
+      const cls = [d.getMonth() !== cal.mes.getMonth() && "fora", mesmoDia(d, hoje) && "hoje", mesmoDia(d, cal.sel) && "sel", d < hoje && "passou"].filter(Boolean).join(" ");
+      html += `
+        <button class="pl-cel ${cls}" data-dia="${ymd(d)}" aria-label="${diaLongo(d)}${evs.length ? `, ${evs.length} compromisso${evs.length > 1 ? "s" : ""}` : ""}">
+          <span class="pl-cel-num">${d.getDate()}</span>
+          <span class="pl-cel-evs">${evs.slice(0, 3).map((ev) => `<span class="pl-chip" style="--cor:${corDe(ev)}">${ev.diaInteiro ? "" : `<em>${hm(periodo(ev).ini)}</em> `}${esc(ev.titulo)}</span>`).join("")}${evs.length > 3 ? `<span class="pl-mais">+${evs.length - 3}</span>` : ""}</span>
+          <span class="pl-cel-pontos">${evs.slice(0, 4).map((ev) => `<i style="background:${corDe(ev)}"></i>`).join("")}</span>
+        </button>`;
+    }
+    grade.innerHTML = html;
+  }
+
+  function desenharDia() {
+    const box = $("#pl-dia");
+    if (!box) return;
+    const d = cal.sel;
+    const evs = ordenar(cal.eventos.filter((ev) => tocaODia(ev, d)));
+    const conectado = cal.st && cal.st.conectado;
+    box.innerHTML = `
+      <div class="pl-dia-topo">
+        <div><span class="rotulo">${mesmoDia(d, new Date()) ? "Hoje" : SEMANA[d.getDay()]}</span><h3>${d.getDate()} de ${MESES[d.getMonth()]}</h3></div>
+        ${conectado ? `<button class="btn pequeno" data-novo data-novo-dia>+ Adicionar</button>` : ""}
+      </div>
+      ${evs.length ? `<div class="pl-dia-lista">${evs.map((ev) => `
+        <button class="pl-item-ev" data-ev="${esc(ev.id)}" style="--cor:${corDe(ev)}">
+          <span class="pl-item-hora">${horario(ev, d)}</span>
+          <b>${esc(ev.titulo)}</b>
+          ${ev.local ? `<span class="pl-item-local">📍 ${esc(ev.local)}</span>` : ""}
+        </button>`).join("")}</div>`
+        : `<div class="pl-dia-vazio"><span class="pl-emoji">🗓️</span><p>${cal.st === null ? "Carregando..." : conectado ? "Nada marcado nesse dia." : "Conecte a agenda pra ver seus compromissos."}</p></div>`}`;
+  }
+
+  // ------------------------------------------------------------------
+  // Entrada
+  // ------------------------------------------------------------------
+  function abrir(pag, sub) {
+    A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
+    clearInterval(relogio);
+    pag.onclick = null;
+    // volta do Google (?google=ok|erro|cancelado)
+    const params = new URLSearchParams(location.search);
+    if (params.has("google")) {
+      const g = params.get("google");
+      A.toast(g === "ok" ? "Google Agenda conectada ✓" : g === "cancelado" ? "Conexão cancelada" : "Não deu pra conectar o Google. Tente de novo.");
+      params.delete("google");
+      const q = params.toString();
+      history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + location.hash);
+    }
+    if (sub === "calendario") return telaCalendario(pag);
+    return telaHoje(pag);
+  }
+
+  window.Planner = { abrir };
+})();

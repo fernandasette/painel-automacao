@@ -65,7 +65,7 @@
     if (!videos.length) {
       el.innerHTML = `<div class="aviso amarelo"><span class="ico">!</span><div>Ainda não tem vídeos aqui. ${drive.sincronizadoEm
         ? "A pasta do Drive está vazia (ou só tem brutos e versões 16x9/1x1)."
-        : "O robô que lê a pasta do Drive ainda não rodou. Assim que ele rodar, os vídeos aparecem aqui sozinhos."}</div></div>`;
+        : "A lista dos vídeos do Drive ainda não foi carregada. Peça pro Claude carregar."}</div></div>`;
       return;
     }
     desenhar();
@@ -83,7 +83,7 @@
     const p = (drive.processados || {})[v.id];
     if (p) return v.foraDoDrive ? `<span class="vt-st ok">✓ no portfólio · não está mais no Drive</span>` : `<span class="vt-st ok">✓ no portfólio</span>`;
     if ((drive.erros || {})[v.id]) return `<span class="vt-st erro" title="${esc(drive.erros[v.id])}">⚠ não consegui preparar este vídeo</span>`;
-    return `<span class="vt-st fila">⏳ preparando… sobe em até ~15 min</span>`;
+    return `<span class="vt-st fila">👍 escolhido · sobe quando você disser “terminei” pro Claude</span>`;
   }
 
   function desenhar() {
@@ -99,10 +99,10 @@
           <select id="vt-conta" title="Se os vídeos não abrirem, troque a conta (a mesma do número /u/ no link do Drive)">
             ${["1ª conta", "2ª conta", "3ª conta"].map((n, i) => `<option value="${i}" ${String(i) === conta ? "selected" : ""}>${n}</option>`).join("")}
           </select></label>
-        <span class="vt-salvo" id="vt-salvo">Drive verificado ${quando(drive.sincronizadoEm)}</span>
+        <span class="vt-salvo" id="vt-salvo">tudo salvo</span>
         <div class="vt-barra"><i id="vt-barra"></i></div>
       </div>
-      <p class="vt-dica">Clique no vídeo pra assistir aqui mesmo. <b>👍</b> entra no portfólio: ele sobe sozinho (cópia leve em 720p + capa) na categoria do <b>Nicho</b>. <b>👎</b> ou desmarcar tira do portfólio. Vídeos novos que você colocar na pasta do Drive aparecem aqui sozinhos. Os originais do Drive nunca são alterados.</p>
+      <p class="vt-dica">Clique no vídeo pra assistir aqui mesmo. <b>👍</b> entra no portfólio, <b>👎</b> não entra. Clicar de novo desmarca. Salva sozinho. Quando terminar, diga <b>“terminei”</b> pro Claude: ele faz as cópias leves (720p) e as capas, te mostra o que vai entrar e só sobe com o seu ok. Os originais do Drive nunca são alterados. Pra vídeos novos, use <a href="#/portfolio/enviar">Enviar vídeo</a>.</p>
       <datalist id="vt-nichos">${NICHOS.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
       <div class="vt-grade" id="vt-grade">${videos.map(cartao).join("")}</div>`;
     aplicarFiltro();

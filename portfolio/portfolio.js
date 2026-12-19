@@ -293,7 +293,7 @@
     const externo = (h) => (/^https?:/.test(h) ? ' target="_blank" rel="noopener"' : "");
 
     // --- dados de cada seção ---
-    const trabs = lista("trabalhos").filter((x) => tem(x.url) || tem(x.capa) || PREVIA);
+    const trabs = lista("trabalhos").filter((x) => !x.oculto && (tem(x.url) || tem(x.capa) || PREVIA));
     const destaques = trabs.filter((x) => x.destaque);
     const servs = lista("servicos").filter((x) => tem(x.titulo) || PREVIA);
     const deps = lista("depoimentos").filter((x) => tem(x.texto));

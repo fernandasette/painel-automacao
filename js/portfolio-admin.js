@@ -617,10 +617,18 @@
     ? "https://fernandasette.github.io/portfolio/"
     : new URL("portfolio/", location.href.split("#")[0]).href;
 
-  async function abrir(pag, sub = "") {
+  async function abrir(pag, sub = "", extra = "") {
+    if (sub === "enviar" || sub === "videos") {
+      raiz = null; iframe = null;
+      pag.classList.add("larga");
+      pag.innerHTML = `<p class="muted">Carregando...</p>`;
+      if (!carregado) await carregar();
+      if (!document.body.contains(pag)) return;
+      return sub === "enviar" ? window.PortfolioVideos.enviar(pag) : window.PortfolioVideos.meus(pag, extra);
+    }
     if (sub === "vitrine") {
       pag.classList.add("larga");
-      pag.innerHTML = `<div class="cabecalho"><div><h1>Vitrine de vídeos</h1><p class="sub">Os vídeos da pasta do Drive. O que você aprovar com 👍 sobe sozinho pro portfólio.</p></div></div><div id="pf-vitrine"></div>`;
+      pag.innerHTML = `<div class="cabecalho"><div><h1>Vitrine de vídeos</h1><p class="sub">Os vídeos da pasta do Drive, pra escolher quais entram no portfólio.</p></div></div><div id="pf-vitrine"></div>`;
       raiz = null; iframe = null;
       return window.Vitrine.abrir(pag.querySelector("#pf-vitrine"));
     }
@@ -688,7 +696,7 @@
             </div>
             <span class="pequeno">Prévia ao vivo${idiomaEd === "en" ? " · em inglês" : ""}</span>
           </div>
-          <div class="pf-moldura ${modo}" id="pf-moldura"><iframe id="pf-iframe" title="Prévia do portfólio" src="portfolio/?previa=1&v=7"></iframe></div>
+          <div class="pf-moldura ${modo}" id="pf-moldura"><iframe id="pf-iframe" title="Prévia do portfólio" src="portfolio/?previa=1&v=8"></iframe></div>
         </div>
       </div>`;
     raiz = pag;
@@ -973,7 +981,7 @@
 
   async function salvar({ forcar = false } = {}) {
     if (!sujo && !forcar) return true;
-    const b = A().$("#pf-salvar", raiz);
+    const b = raiz && A().$("#pf-salvar", raiz);
     if (b) { b.disabled = true; b.textContent = "Salvando..."; }
     await juntarVitrine();
     const agora = Date.now();
@@ -1307,6 +1315,16 @@
   // ------------------------------------------------------------------
   window.PortfolioAdmin = {
     abrir,
+    // usado pelas abas "Enviar vídeo" e "Meus vídeos" (js/portfolio-videos.js)
+    api: {
+      dados: () => D,
+      publicado: () => publicado,
+      mudou,
+      salvar,
+      enviarArquivo,
+      categorias: () => categoriasOrdenadas(),
+      novoTrabalho: (categoria, marca, titulo) => T(categoria, titulo, marca),
+    },
     sujo: () => sujo,
     descartar: () => { sujo = false; carregado = false; localStorage.removeItem(RASCUNHO_LOCAL); },
   };

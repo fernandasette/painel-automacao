@@ -202,7 +202,9 @@
             <a class="item-menu" href="#/instagram/automacoes" data-rota="instagram">${ICONES.instagram}Instagram</a>
             <a class="item-menu" href="#/listas" data-rota="listas">${ICONES.lista}Listas</a>
             <a class="item-menu" href="#/portfolio" data-rota="portfolio">${ICONES.portfolio}Portfólio</a>
-            <a class="item-menu sub" href="#/portfolio/vitrine" data-sub-de="portfolio" data-sub="vitrine" hidden>Vitrine de vídeos</a>
+            <a class="item-menu sub" href="#/portfolio/enviar" data-sub-de="portfolio" data-sub="enviar" hidden>Enviar vídeo</a>
+            <a class="item-menu sub" href="#/portfolio/videos" data-sub-de="portfolio" data-sub="videos" hidden>Meus vídeos</a>
+            <a class="item-menu sub" href="#/portfolio/vitrine" data-sub-de="portfolio" data-sub="vitrine" hidden>Vitrine (Drive)</a>
           </nav>
           <div class="rodape">
             <div class="quem" title="${esc(usuarioEmail)}">${esc(usuarioEmail)}</div>
@@ -220,14 +222,14 @@
     if (!$("#pagina")) return;
     const partes = location.hash.replace(/^#\/?/, "").split("/");
     const rota = partes[0] || "inicio";
-    $$(".item-menu[data-rota]").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota && !(a.dataset.rota === "portfolio" && partes[1] === "vitrine")));
+    $$(".item-menu[data-rota]").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota && !(a.dataset.rota === "portfolio" && partes[1])));
     // sub-itens (ex: Vitrine) só aparecem com a aba-mãe aberta
     $$(".item-menu[data-sub-de]").forEach((a) => {
       a.hidden = a.dataset.subDe !== rota;
       a.classList.toggle("ativo", a.dataset.subDe === rota && a.dataset.sub === partes[1]);
     });
     $("#pagina").classList.remove("larga");
-    if (rota === "portfolio") return window.PortfolioAdmin ? PortfolioAdmin.abrir($("#pagina"), partes[1] || "") : null;
+    if (rota === "portfolio") return window.PortfolioAdmin ? PortfolioAdmin.abrir($("#pagina"), partes[1] || "", partes[2] || "") : null;
     if (rota === "listas") return window.ListasAdmin ? ListasAdmin.abrir($("#pagina"), partes[1] || "") : null;
     if (rota === "calendario") return telaCalendario();
     if (rota === "instagram") return telaInstagram(partes[1] === "metricas" ? "metricas" : "automacoes");

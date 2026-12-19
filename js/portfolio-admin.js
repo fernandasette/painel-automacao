@@ -617,6 +617,8 @@
     ? "https://fernandasette.github.io/portfolio/"
     : new URL("portfolio/", location.href.split("#")[0]).href;
 
+  let subaba = "editor"; // "editor" | "vitrine"
+
   async function abrir(pag) {
     pag.classList.add("larga");
     pag.innerHTML = `<p class="muted">Carregando portfólio...</p>`;
@@ -661,7 +663,7 @@
       ${!tabelaOk ? `<div class="aviso amarelo"><span class="ico">!</span><div>A tabela do portfólio ainda não existe no Supabase. Abra o <b>SQL Editor</b> e rode o arquivo <b>sql/05_portfolio.sql</b> (uma vez só). Até lá dá pra editar, mas não dá pra salvar.</div></div>` : ""}
       <div class="cabecalho pf-cabecalho">
         <div><h1>Portfólio</h1><p class="sub">Edite aqui e mande o link pras marcas.</p></div>
-        <div class="pf-topo-acoes">
+        <div class="pf-topo-acoes" ${subaba === "vitrine" ? "hidden" : ""}>
           <label class="interruptor pf-publicar" title="Quando ligado, qualquer pessoa com o link vê o portfólio">
             <input type="checkbox" id="pf-publicado" ${publicado ? "checked" : ""}><span class="trilho"></span>
             <span class="txt"><b id="pf-pub-txt">${publicado ? "Publicado" : "Não publicado"}</b><span>${publicado ? "as marcas conseguem abrir" : "só você vê"}</span></span>
@@ -672,7 +674,12 @@
           <button class="btn primario" id="pf-salvar" type="button">Salvar</button>
         </div>
       </div>
-      <div class="pf-layout">
+      <div class="segmentos pf-subabas" id="pf-subabas">
+        <button type="button" data-subaba="editor" class="${subaba === "editor" ? "ativo" : ""}">Editar portfólio</button>
+        <button type="button" data-subaba="vitrine" class="${subaba === "vitrine" ? "ativo" : ""}">Vitrine de vídeos</button>
+      </div>
+      <div id="pf-vitrine" ${subaba === "vitrine" ? "" : "hidden"}></div>
+      <div class="pf-layout" ${subaba === "vitrine" ? "hidden" : ""}>
         <div class="pf-form" id="pf-form">${htmlIdiomaEd()}${datalists()}${SECOES.map(htmlSecao).join("")}</div>
         <div class="pf-previa">
           <div class="pf-previa-topo">
@@ -682,7 +689,7 @@
             </div>
             <span class="pequeno">Prévia ao vivo${idiomaEd === "en" ? " · em inglês" : ""}</span>
           </div>
-          <div class="pf-moldura ${modo}" id="pf-moldura"><iframe id="pf-iframe" title="Prévia do portfólio" src="portfolio/?previa=1&v=6"></iframe></div>
+          <div class="pf-moldura ${modo}" id="pf-moldura"><iframe id="pf-iframe" title="Prévia do portfólio" src="portfolio/?previa=1&v=7"></iframe></div>
         </div>
       </div>`;
     raiz = pag;
@@ -690,6 +697,19 @@
     atualizarBotaoSalvar();
     ligarEventos();
     ajustarEscala();
+    const vit = pag.querySelector("#pf-vitrine");
+    pag.querySelector("#pf-subabas").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-subaba]");
+      if (!b || b.dataset.subaba === subaba) return;
+      subaba = b.dataset.subaba;
+      pag.querySelectorAll("#pf-subabas button").forEach((x) => x.classList.toggle("ativo", x === b));
+      pag.querySelector(".pf-layout").hidden = subaba === "vitrine";
+      pag.querySelector(".pf-topo-acoes").hidden = subaba === "vitrine";
+      vit.hidden = subaba !== "vitrine";
+      if (subaba === "vitrine") window.Vitrine.abrir(vit);
+      else ajustarEscala();
+    });
+    if (subaba === "vitrine") window.Vitrine.abrir(vit);
   }
 
   /** Redesenha só o formulário (ao trocar o idioma de edição). */

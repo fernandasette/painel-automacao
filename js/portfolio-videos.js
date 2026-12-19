@@ -2,7 +2,7 @@
 // portfolio-videos.js: Portfólio > "Enviar vídeo" e Portfólio > "Meus vídeos".
 // Pensado pra usar no celular.
 //
-// ENVIAR VÍDEO: escolhe o vídeo da galeria, nicho, marca e título.
+// ENVIAR VÍDEO: escolhe um ou vários vídeos da galeria; nicho, marca e título de cada um.
 //   O próprio aparelho faz a cópia leve (720p, H.264) com a biblioteca
 //   Mediabunny (usa o chip de vídeo do celular), tira a capa e envia.
 //   O vídeo original (pesado) nunca sobe: fica só a cópia leve + capa.
@@ -31,96 +31,236 @@
   const nichosDisponiveis = () => [...new Set([...P().categorias(), ...NICHOS])];
 
   // ==================================================================
-  // ENVIAR VÍDEO
+  // ENVIAR VÍDEO (vários de uma vez)
   // ==================================================================
-  let envio = null; // { arquivo, urlLocal, capaBlob }
+  // fila = [{ arquivo, capaBlob, capaUrl, nicho, marca, titulo, estado, msg }]
+  let fila = [], enviando = false;
 
   function enviar(pag) {
-    envio = null;
-    pag.innerHTML = `
-      <div class="cabecalho"><div><h1>Enviar vídeo</h1><p class="sub">Direto da galeria. O aparelho deixa o vídeo leve (720p) antes de enviar, então ele carrega rápido no site e ocupa pouco espaço.</p></div></div>
-      <div class="ev">
-        <label class="ev-escolher" id="ev-escolher">
-          <span class="ev-escolher-ico">🎬</span>
-          <b>Escolher vídeo</b>
-          <span>da galeria ou dos arquivos</span>
-          <input type="file" accept="video/*" hidden id="ev-arq">
-        </label>
-        <div class="ev-form" id="ev-form" hidden>
-          <div class="ev-previa">
-            <video id="ev-video" playsinline muted controls preload="auto"></video>
-            <button type="button" class="btn pequeno" id="ev-trocar">Trocar vídeo</button>
-          </div>
-          <div class="ev-campos">
-            <div class="grupo"><label>Capa</label>
-              <div class="ev-capa"><img id="ev-capa" alt=""><div>
-                <p class="pequeno">Pause o vídeo no momento que quiser e toque no botão. Sem escolher, usa o 1º segundo.</p>
-                <button type="button" class="btn pequeno" id="ev-usar-capa">Usar este momento como capa</button>
-              </div></div>
-            </div>
-            <div class="grupo"><label for="ev-nicho">Nicho (categoria)</label>
-              <select class="campo" id="ev-nicho">
-                <option value="">Escolha...</option>
-                ${nichosDisponiveis().map((n) => `<option>${esc(n)}</option>`).join("")}
-                <option value="__outro">Outro...</option>
-              </select>
-              <input class="campo" id="ev-nicho-outro" placeholder="Nome da categoria" hidden style="margin-top:6px">
-            </div>
-            <div class="grupo"><label for="ev-marca">Marca</label><input class="campo" id="ev-marca" placeholder="Ex: Seda" autocomplete="off"></div>
-            <div class="grupo"><label for="ev-titulo">Título <span class="pequeno">(opcional)</span></label><input class="campo" id="ev-titulo" placeholder="Ex: Review · Shampoo antifrizz" autocomplete="off"></div>
-            <button type="button" class="btn primario ev-enviar" id="ev-enviar">Enviar pro portfólio</button>
-            <div class="ev-progresso" id="ev-progresso" hidden><div class="ev-barra"><i></i></div><p></p></div>
-          </div>
-        </div>
-        <div class="ev-pronto" id="ev-pronto" hidden></div>
-      </div>`;
-
-    const $ = (s) => pag.querySelector(s);
-    const arq = $("#ev-arq"), video = $("#ev-video");
-    arq.addEventListener("change", () => {
-      const f = arq.files[0];
-      if (!f) return;
-      if (envio && envio.urlLocal) URL.revokeObjectURL(envio.urlLocal);
-      envio = { arquivo: f, urlLocal: URL.createObjectURL(f), capaBlob: null };
-      video.src = envio.urlLocal;
-      $("#ev-capa").removeAttribute("src");
-      $("#ev-escolher").hidden = true;
-      $("#ev-form").hidden = false;
-      $("#ev-pronto").hidden = true;
-      video.addEventListener("loadeddata", async () => {
-        if (envio.capaBlob) return;
-        try { await irPara(video, Math.min(1, (video.duration || 3) / 3)); await pegarCapa(video, $("#ev-capa")); } catch { /* escolhe depois */ }
-      }, { once: true });
-    });
-    $("#ev-trocar").addEventListener("click", () => arq.click());
-    $("#ev-usar-capa").addEventListener("click", async () => {
-      video.pause();
-      try { await pegarCapa(video, $("#ev-capa")); A().toast("Capa escolhida ✓"); }
-      catch { A().toast("Não deu pra pegar esse momento. Tente outro."); }
-    });
-    $("#ev-nicho").addEventListener("change", (e) => { $("#ev-nicho-outro").hidden = e.target.value !== "__outro"; });
-    $("#ev-enviar").addEventListener("click", () => fazerEnvio(pag));
+    if (enviando) return desenharEnvio(pag); // voltou pra tela no meio do envio
+    fila.forEach((x) => x.capaUrl && URL.revokeObjectURL(x.capaUrl));
+    fila = [];
+    desenharEnvio(pag);
   }
 
-  const irPara = (video, t) => new Promise((ok, falha) => {
-    const fim = () => { video.removeEventListener("seeked", fim); ok(); };
-    video.addEventListener("seeked", fim);
-    setTimeout(() => falha(new Error("tempo")), 8000);
-    video.currentTime = t;
-  });
+  const opcoesNicho = (sel) => `<option value="">Nicho...</option>${nichosDisponiveis().map((n) => `<option ${n === sel ? "selected" : ""}>${esc(n)}</option>`).join("")}${sel && !nichosDisponiveis().includes(sel) ? `<option selected>${esc(sel)}</option>` : ""}<option value="__outro">Outro...</option>`;
 
-  /** Tira a foto do momento atual do vídeo (720 no lado menor). */
-  async function pegarCapa(video, img) {
-    const w = video.videoWidth, h = video.videoHeight;
-    if (!w || !h) throw new Error("sem imagem");
-    const k = Math.min(1, 720 / Math.min(w, h));
-    const c = document.createElement("canvas");
-    c.width = Math.round(w * k); c.height = Math.round(h * k);
-    c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
-    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.86));
-    if (!blob) throw new Error("sem imagem");
-    envio.capaBlob = blob;
-    img.src = URL.createObjectURL(blob);
+  function desenharEnvio(pag) {
+    const prontos = fila.filter((x) => x.estado === "ok").length;
+    const temFila = fila.length > 0;
+    pag.innerHTML = `
+      <div class="cabecalho"><div><h1>Enviar vídeos</h1><p class="sub">Escolha um ou vários vídeos da galeria. O aparelho deixa cada um leve (720p) antes de enviar.</p></div></div>
+      <div class="ev">
+        <label class="ev-escolher ${temFila ? "compacto" : ""}" ${enviando ? "hidden" : ""}>
+          <span class="ev-escolher-ico">🎬</span>
+          <b>${temFila ? "Adicionar mais vídeos" : "Escolher vídeos"}</b>
+          <span>pode selecionar vários de uma vez</span>
+          <input type="file" accept="video/*" multiple hidden id="ev-arq">
+        </label>
+        ${temFila && !enviando && fila.some((x) => x.estado !== "ok") ? `
+        <div class="ev-todos">
+          <b>Preencher todos de uma vez</b>
+          <div class="ev-todos-linha">
+            <select class="campo" id="ev-todos-nicho">${opcoesNicho("")}</select>
+            <input class="campo" id="ev-todos-marca" placeholder="Marca" autocomplete="off">
+            <button type="button" class="btn pequeno" id="ev-aplicar">Aplicar em todos</button>
+          </div>
+          <p class="pequeno">Depois ajuste o que for diferente em cada vídeo.</p>
+        </div>` : ""}
+        <div class="ev-lista" id="ev-lista">${fila.map(cartaoEnvio).join("")}</div>
+        ${temFila ? `<div class="ev-rodape" id="ev-rodape">${rodapeEnvio(prontos)}</div>` : ""}
+      </div>`;
+    ligarEnvio(pag);
+  }
+
+  function cartaoEnvio(x, i) {
+    const travado = enviando || x.estado === "ok";
+    const st = x.estado === "ok" ? `<span class="vt-st ok">✓ enviado · ${mb(x.tamanho)} MB</span>`
+      : x.estado === "erro" ? `<span class="vt-st erro">⚠ ${esc(x.msg)}</span>`
+      : x.estado === "indo" ? `<span class="vt-st fila">${esc(x.msg || "preparando...")}</span>`
+      : "";
+    return `<article class="ev-item ${x.estado || ""}" data-i="${i}">
+      <button type="button" class="ev-thumb" data-capa="${i}" title="Escolher a capa" ${travado ? "disabled" : ""}>
+        ${x.capaUrl ? `<img src="${x.capaUrl}" alt="">` : `<span>capa...</span>`}
+        ${travado ? "" : `<small>trocar capa</small>`}
+      </button>
+      <div class="ev-item-campos">
+        <div class="ev-item-topo"><span class="ev-num">${i + 1}</span><span class="ev-nome">${esc(x.arquivo.name)} · ${mb(x.arquivo.size)} MB</span>
+          ${travado ? "" : `<button type="button" class="btn pequeno fantasma perigo" data-tirar="${i}" title="Tirar da lista">✕</button>`}</div>
+        <select class="campo" data-campo="nicho" ${travado ? "disabled" : ""}>${opcoesNicho(x.nicho)}</select>
+        <input class="campo" data-campo="marca" value="${esc(x.marca)}" placeholder="Marca" autocomplete="off" ${travado ? "disabled" : ""}>
+        <input class="campo" data-campo="titulo" value="${esc(x.titulo)}" placeholder="Título (opcional)" autocomplete="off" ${travado ? "disabled" : ""}>
+        ${st ? `<div class="ev-st">${st}</div>` : ""}
+        ${x.estado === "indo" ? `<div class="ev-barra"><i style="width:${Math.round((x.p || 0) * 100)}%"></i></div>` : ""}
+      </div>
+    </article>`;
+  }
+
+  function rodapeEnvio(prontos) {
+    const faltam = fila.filter((x) => x.estado !== "ok").length;
+    if (enviando) return `<p><b>Enviando ${prontos + 1} de ${fila.length}...</b> Mantenha esta tela aberta.</p>`;
+    if (!faltam) {
+      const D = P().dados(), lim = Number(D.limitePorCategoria) || 0;
+      const cheias = lim ? [...new Set(fila.map((x) => x.nicho))].filter((c) => (D.trabalhos || []).filter((t) => (t.categoria || "").trim() === c).length > lim) : [];
+      return `<div class="ev-ok">✓</div>
+        <p><b>${prontos} ${prontos === 1 ? "vídeo enviado" : "vídeos enviados"}!</b> Pra aparecer no site, toque em salvar.</p>
+        ${cheias.map((c) => `<div class="aviso amarelo"><span class="ico">!</span><div><b>${esc(c)}</b> passou do seu limite de ${lim}. <a href="#/portfolio/videos/${encodeURIComponent(c)}">Escolher qual sai</a></div></div>`).join("")}
+        <div class="ev-acoes">
+          <button type="button" class="btn primario" id="ev-salvar">Salvar e atualizar o site</button>
+          <button type="button" class="btn" id="ev-limpar">Enviar outros</button>
+          <a class="btn fantasma" href="#/portfolio/videos">Ver em Meus vídeos</a>
+        </div>`;
+    }
+    return `<button type="button" class="btn primario ev-enviar" id="ev-enviar">Enviar ${faltam} ${faltam === 1 ? "vídeo" : "vídeos"} pro portfólio</button>`;
+  }
+
+  function ligarEnvio(pag) {
+    const $ = (s) => pag.querySelector(s);
+    const arq = $("#ev-arq");
+    if (arq) arq.addEventListener("change", async () => {
+      const novos = [...arq.files].filter((f) => f.type.startsWith("video/") || /\.(mov|mp4|m4v|webm)$/i.test(f.name));
+      if (!novos.length) return;
+      const ultimo = fila[fila.length - 1] || {};
+      const itens = novos.map((f) => ({ arquivo: f, capaBlob: null, capaUrl: "", nicho: ultimo.nicho || "", marca: "", titulo: "", estado: "", t: 1 }));
+      fila.push(...itens);
+      desenharEnvio(pag);
+      // capas automáticas (1º segundo), uma de cada vez pra não pesar o celular
+      for (const x of itens) {
+        if (x.capaBlob || !fila.includes(x)) continue;
+        try { await definirCapa(x, 1); } catch { continue; }
+        const img = document.querySelector(`.ev-item[data-i="${fila.indexOf(x)}"] .ev-thumb`);
+        if (img && !img.disabled) img.innerHTML = `<img src="${x.capaUrl}" alt=""><small>trocar capa</small>`;
+      }
+    });
+    const lista = $("#ev-lista");
+    lista.addEventListener("change", (e) => {
+      const it = e.target.closest(".ev-item");
+      if (!it || !e.target.dataset.campo) return;
+      const x = fila[Number(it.dataset.i)];
+      if (e.target.value === "__outro") {
+        const n = prompt("Nome da categoria:");
+        if (n && n.trim()) { x.nicho = n.trim(); it.querySelector("select").innerHTML = opcoesNicho(x.nicho); }
+        else e.target.value = x.nicho || "";
+        return;
+      }
+      x[e.target.dataset.campo] = e.target.value.trim();
+    });
+    lista.addEventListener("input", (e) => {
+      const it = e.target.closest(".ev-item");
+      if (it && e.target.dataset.campo && e.target.tagName === "INPUT") fila[Number(it.dataset.i)][e.target.dataset.campo] = e.target.value.trim();
+    });
+    lista.addEventListener("click", async (e) => {
+      const tirar = e.target.closest("[data-tirar]");
+      if (tirar) { fila.splice(Number(tirar.dataset.tirar), 1); return desenharEnvio(pag); }
+      const capa = e.target.closest("[data-capa]");
+      if (capa) return escolherCapa(pag, Number(capa.dataset.capa));
+    });
+    const aplicar = $("#ev-aplicar");
+    if (aplicar) aplicar.addEventListener("click", () => {
+      let nicho = $("#ev-todos-nicho").value;
+      if (nicho === "__outro") nicho = (prompt("Nome da categoria:") || "").trim();
+      const marca = $("#ev-todos-marca").value.trim();
+      if (!nicho && !marca) return A().toast("Escolha um nicho ou escreva uma marca.");
+      fila.forEach((x) => { if (x.estado === "ok") return; if (nicho) x.nicho = nicho; if (marca) x.marca = marca; });
+      desenharEnvio(pag);
+      A().toast("Aplicado em todos ✓");
+    });
+    const bt = $("#ev-enviar");
+    if (bt) bt.addEventListener("click", () => enviarTodos(pag));
+    const salvar = $("#ev-salvar");
+    if (salvar) salvar.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      if (await P().salvar({ forcar: true })) e.target.textContent = P().publicado() ? "Salvo ✓ o site já está atualizado" : "Salvo ✓ (o portfólio ainda não está publicado)";
+      else e.target.disabled = false;
+    });
+    const limpar = $("#ev-limpar");
+    if (limpar) limpar.addEventListener("click", () => enviar(pag));
+  }
+
+  async function definirCapa(x, t) {
+    const blob = await capaDoArquivo(x.arquivo, t);
+    if (x.capaUrl) URL.revokeObjectURL(x.capaUrl);
+    x.capaBlob = blob; x.capaUrl = URL.createObjectURL(blob); x.t = t;
+  }
+
+  /** Abre o vídeo pra escolher o momento da capa. */
+  async function escolherCapa(pag, i) {
+    const x = fila[i];
+    if (!x) return;
+    const url = URL.createObjectURL(x.arquivo);
+    let tempo = null;
+    await A().modal(`<h2>Escolher a capa</h2>
+      <p class="sub" style="margin-top:6px">Pause no momento que quiser e toque em “Usar este momento”.</p>
+      <video class="ev-modal-video" src="${url}" controls playsinline muted preload="auto"></video>
+      <div class="acoes"><button class="btn" data-acao="fim:nao">Cancelar</button><button class="btn primario" data-acao="fim:ok" id="ev-usar">Usar este momento</button></div>`, {
+      aoAbrir: (m) => {
+        const v = m.querySelector("video");
+        v.addEventListener("loadedmetadata", () => { if (x.t) v.currentTime = Math.min(x.t, v.duration || x.t); }, { once: true });
+        m.querySelector("#ev-usar").addEventListener("click", () => { tempo = v.currentTime; v.pause(); });
+      },
+    });
+    URL.revokeObjectURL(url);
+    if (tempo === null) return;
+    try { await definirCapa(x, tempo); A().toast("Capa escolhida ✓"); }
+    catch { A().toast("Não deu pra pegar esse momento. Tente outro."); }
+    desenharEnvio(pag);
+  }
+
+  async function enviarTodos(pag) {
+    const pendentes = fila.filter((x) => x.estado !== "ok");
+    const semNicho = pendentes.findIndex((x) => !x.nicho), semMarca = pendentes.findIndex((x) => !x.marca);
+    if (semNicho >= 0) return A().toast(`Falta o nicho do vídeo ${fila.indexOf(pendentes[semNicho]) + 1}.`);
+    if (semMarca >= 0) return A().toast(`Falta a marca do vídeo ${fila.indexOf(pendentes[semMarca]) + 1}.`);
+    enviando = true;
+    let trava = null;
+    try { trava = await navigator.wakeLock?.request("screen"); } catch { /* tudo bem */ }
+    const atualizar = (i) => {
+      const el = document.querySelector(`.ev-item[data-i="${i}"]`);
+      if (el) el.outerHTML = cartaoEnvio(fila[i], i);
+      const r = document.querySelector("#ev-rodape");
+      if (r) r.innerHTML = rodapeEnvio(fila.filter((x) => x.estado === "ok").length);
+    };
+    desenharEnvio(pag);
+    for (let i = 0; i < fila.length; i++) {
+      const x = fila[i];
+      if (x.estado === "ok") continue;
+      x.estado = "indo"; x.msg = "Deixando leve... 0%"; x.p = 0; atualizar(i);
+      try {
+        if (!x.capaBlob) await definirCapa(x, 1);
+        let leve;
+        try {
+          leve = await deixarLeve(x.arquivo, (p) => {
+            x.msg = `Deixando leve... ${Math.round(p * 100)}%`; x.p = p * 0.85;
+            const el = document.querySelector(`.ev-item[data-i="${i}"]`);
+            if (el) { el.querySelector(".vt-st").textContent = x.msg; el.querySelector(".ev-barra i").style.width = Math.round(x.p * 100) + "%"; }
+          });
+        } catch (e) {
+          if (x.arquivo.type === "video/mp4" && x.arquivo.size <= 49 * 1048576) leve = x.arquivo;
+          else throw e;
+        }
+        x.msg = `Enviando ${mb(leve.size)} MB...`; x.p = 0.9; atualizar(i);
+        const rv = await P().enviarArquivo(leve);
+        if (!rv) throw new Error("o envio falhou (internet?)");
+        const rc = await P().enviarArquivo(new File([x.capaBlob], "capa.jpg", { type: "image/jpeg" }), 1280);
+        const D = P().dados();
+        D.trabalhos = D.trabalhos || [];
+        const item = Object.assign(P().novoTrabalho(x.nicho, x.marca, x.titulo), { url: rv.url, tipo: "video", capa: rc ? rc.url : "" });
+        let pos = -1;
+        D.trabalhos.forEach((t, k) => { if ((t.categoria || "").trim() === x.nicho) pos = k; });
+        if (pos < 0) D.trabalhos.push(item); else D.trabalhos.splice(pos + 1, 0, item);
+        P().mudou();
+        x.estado = "ok"; x.tamanho = leve.size;
+      } catch (e) {
+        console.warn(e);
+        x.estado = "erro"; x.msg = (e && e.message) || "não deu pra enviar";
+      }
+      atualizar(i);
+    }
+    enviando = false;
+    try { await trava?.release(); } catch { /* ok */ }
+    if (document.body.contains(pag)) desenharEnvio(pag);
+    const erros = fila.filter((x) => x.estado === "erro").length;
+    if (erros) A().toast(`${erros} vídeo(s) não foram. Você pode tentar de novo.`, 5000);
   }
 
   /** Capa tirada direto do arquivo (plano B quando o navegador não deixa pegar da tela). */
@@ -158,88 +298,6 @@
     const buf = output.target.buffer;
     if (!buf || buf.byteLength / 1048576 > 49) throw new Error("O vídeo ficou grande demais mesmo comprimido. Corte um pedaço e tente de novo.");
     return new File([buf], "video.mp4", { type: "video/mp4" });
-  }
-
-  async function fazerEnvio(pag) {
-    const $ = (s) => pag.querySelector(s);
-    if (!envio) return;
-    let nicho = $("#ev-nicho").value;
-    if (nicho === "__outro") nicho = $("#ev-nicho-outro").value.trim();
-    const marca = $("#ev-marca").value.trim(), titulo = $("#ev-titulo").value.trim();
-    if (!nicho) { A().toast("Escolha o nicho do vídeo."); return $("#ev-nicho").focus(); }
-    if (!marca) { A().toast("Coloque o nome da marca."); return $("#ev-marca").focus(); }
-
-    const bt = $("#ev-enviar"), prog = $("#ev-progresso");
-    const passo = (txt, p) => { prog.hidden = false; prog.querySelector("p").textContent = txt; prog.querySelector("i").style.width = Math.round((p || 0) * 100) + "%"; };
-    bt.disabled = true;
-    pag.querySelectorAll(".ev-campos input, .ev-campos select, #ev-trocar, #ev-usar-capa").forEach((x) => (x.disabled = true));
-    const destravar = () => { bt.disabled = false; pag.querySelectorAll(".ev-campos input, .ev-campos select, #ev-trocar, #ev-usar-capa").forEach((x) => (x.disabled = false)); };
-
-    try {
-      // 1. capa (pela tela; se o aparelho não deixar, tira direto do arquivo)
-      if (!envio.capaBlob) {
-        try { const v = $("#ev-video"); await irPara(v, Math.min(1, (v.duration || 3) / 3)); await pegarCapa(v, $("#ev-capa")); }
-        catch { envio.capaBlob = await capaDoArquivo(envio.arquivo, 1); }
-      }
-      // 2. cópia leve
-      passo("Deixando o vídeo leve... mantenha esta tela aberta", 0);
-      let leve;
-      try {
-        leve = await deixarLeve(envio.arquivo, (p) => passo(`Deixando o vídeo leve... ${Math.round(p * 100)}% (mantenha esta tela aberta)`, p * 0.85));
-      } catch (e) {
-        console.warn(e);
-        // sem compressão: só serve se já for mp4 pequeno (toca em qualquer navegador)
-        if (envio.arquivo.type === "video/mp4" && envio.arquivo.size <= 49 * 1048576) leve = envio.arquivo;
-        else throw new Error((e && e.message ? e.message + " " : "") + "Tente pelo computador ou envie um vídeo mais curto.");
-      }
-      // 3. envio
-      passo(`Enviando (${mb(leve.size)} MB)...`, 0.88);
-      const rv = await P().enviarArquivo(leve);
-      if (!rv) throw new Error("O envio do vídeo falhou. Confira a internet e tente de novo.");
-      passo("Enviando a capa...", 0.96);
-      const rc = await P().enviarArquivo(new File([envio.capaBlob], "capa.jpg", { type: "image/jpeg" }), 1280);
-      // 4. entra no portfólio
-      const D = P().dados();
-      D.trabalhos = D.trabalhos || [];
-      const item = Object.assign(P().novoTrabalho(nicho, marca, titulo), { url: rv.url, tipo: "video", capa: rc ? rc.url : "" });
-      // logo depois do último da mesma categoria (fica junto no editor)
-      let pos = -1;
-      D.trabalhos.forEach((x, i) => { if ((x.categoria || "").trim() === nicho) pos = i; });
-      if (pos < 0) D.trabalhos.push(item); else D.trabalhos.splice(pos + 1, 0, item);
-      P().mudou();
-      passo("Pronto!", 1);
-      mostrarPronto(pag, nicho, leve.size);
-    } catch (e) {
-      prog.hidden = true;
-      destravar();
-      A().alerta("Não deu pra enviar", esc(e.message || String(e)));
-    }
-  }
-
-  function mostrarPronto(pag, nicho, tamanho) {
-    const D = P().dados();
-    const qtd = (D.trabalhos || []).filter((x) => (x.categoria || "").trim() === nicho).length;
-    const lim = Number(D.limitePorCategoria) || 0;
-    const el = pag.querySelector("#ev-pronto");
-    pag.querySelector("#ev-form").hidden = true;
-    el.hidden = false;
-    el.innerHTML = `
-      <div class="ev-ok">✓</div>
-      <h2>Vídeo no portfólio!</h2>
-      <p class="sub">Entrou em <b>${esc(nicho)}</b> (${qtd} ${qtd === 1 ? "vídeo" : "vídeos"}), ocupando ${mb(tamanho)} MB. Pra aparecer no site, toque em <b>Salvar e atualizar o site</b>.</p>
-      ${lim && qtd > lim ? `<div class="aviso amarelo" style="margin:12px 0"><span class="ico">!</span><div><b>${esc(nicho)}</b> passou do seu limite de ${lim}. <a href="#/portfolio/videos/${encodeURIComponent(nicho)}">Escolher qual sai</a></div></div>` : ""}
-      <div class="ev-acoes">
-        <button type="button" class="btn primario" id="ev-salvar">Salvar e atualizar o site</button>
-        <button type="button" class="btn" id="ev-outro">Enviar outro</button>
-        <a class="btn fantasma" href="#/portfolio/videos/${encodeURIComponent(nicho)}">Ver em Meus vídeos</a>
-      </div>`;
-    el.querySelector("#ev-salvar").addEventListener("click", async (e) => {
-      e.target.disabled = true;
-      if (await P().salvar({ forcar: true })) {
-        e.target.textContent = P().publicado() ? "Salvo ✓ o site já está atualizado" : "Salvo ✓ (o portfólio ainda não está publicado)";
-      } else e.target.disabled = false;
-    });
-    el.querySelector("#ev-outro").addEventListener("click", () => enviar(pag));
   }
 
   // ==================================================================

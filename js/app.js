@@ -48,6 +48,7 @@
     grafico: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
     lista: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6h.01M6 12h.01M6 18h.01"/><path d="M10 6h10M10 12h10M10 18h10"/></svg>',
     portfolio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+    automacao: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
     chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.4A8 8 0 1 1 21 12z"/></svg>',
   };
 
@@ -199,9 +200,12 @@
           <nav>
             <a class="item-menu" href="#/inicio" data-rota="inicio">${ICONES.inicio}Início</a>
             <a class="item-menu" href="#/calendario" data-rota="calendario">${ICONES.calendario}Calendário</a>
-            <a class="item-menu" href="#/instagram/automacoes" data-rota="instagram">${ICONES.instagram}Instagram</a>
-            <a class="item-menu" href="#/listas" data-rota="listas">${ICONES.lista}Listas</a>
+            <a class="item-menu" href="#/instagram/automacoes" data-rota="instagram">${ICONES.automacao}Automação</a>
+            <a class="item-menu sub" href="#/instagram/automacoes" data-sub-de="instagram" data-sub="automacoes" hidden>Automações</a>
+            <a class="item-menu sub" href="#/instagram/metricas" data-sub-de="instagram" data-sub="metricas" hidden>Métricas</a>
+            <a class="item-menu sub" href="#/listas" data-sub-de="instagram" data-sub="listas" hidden>Listas</a>
             <a class="item-menu" href="#/portfolio" data-rota="portfolio">${ICONES.portfolio}Portfólio</a>
+            <a class="item-menu sub so-celular" href="#/portfolio" data-sub-de="portfolio" data-sub="" hidden>Editar</a>
             <a class="item-menu sub" href="#/portfolio/enviar" data-sub-de="portfolio" data-sub="enviar" hidden>Enviar vídeo</a>
             <a class="item-menu sub" href="#/portfolio/videos" data-sub-de="portfolio" data-sub="videos" hidden>Meus vídeos</a>
             <a class="item-menu sub" href="#/portfolio/vitrine" data-sub-de="portfolio" data-sub="vitrine" hidden>Vitrine (Drive)</a>
@@ -211,7 +215,7 @@
             <button class="item-menu" id="btn-sair">${ICONES.sair}Sair</button>
           </div>
         </aside>
-        <main class="conteudo"><div class="pagina" id="pagina"></div></main>
+        <main class="conteudo"><nav class="subnav" id="subnav" hidden></nav><div class="pagina" id="pagina"></div></main>
       </div>`;
     $("#btn-sair").addEventListener("click", sair);
     if (!location.hash || location.hash === "#") location.hash = "#/inicio";
@@ -222,12 +226,26 @@
     if (!$("#pagina")) return;
     const partes = location.hash.replace(/^#\/?/, "").split("/");
     const rota = partes[0] || "inicio";
-    $$(".item-menu[data-rota]").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota && !(a.dataset.rota === "portfolio" && partes[1])));
-    // sub-itens (ex: Vitrine) só aparecem com a aba-mãe aberta
-    $$(".item-menu[data-sub-de]").forEach((a) => {
-      a.hidden = a.dataset.subDe !== rota;
-      a.classList.toggle("ativo", a.dataset.subDe === rota && a.dataset.sub === partes[1]);
+    // Listas mora dentro de Automação (rota "instagram")
+    const grupo = rota === "listas" ? "instagram" : rota;
+    const sub = rota === "listas" ? "listas" : (partes[1] || (grupo === "instagram" ? "automacoes" : ""));
+    const subs = $$(".item-menu[data-sub-de]").filter((a) => a.dataset.subDe === grupo);
+    const temSub = subs.some((a) => a.dataset.sub === sub && !a.classList.contains("so-celular"));
+    $$(".item-menu[data-rota]").forEach((a) => {
+      a.classList.toggle("grupo-ativo", a.dataset.rota === grupo);
+      a.classList.toggle("ativo", a.dataset.rota === grupo && !temSub);
     });
+    // sub-itens só aparecem com a aba-mãe aberta
+    $$(".item-menu[data-sub-de]").forEach((a) => {
+      a.hidden = a.dataset.subDe !== grupo || a.classList.contains("so-celular");
+      a.classList.toggle("ativo", a.dataset.subDe === grupo && a.dataset.sub === sub);
+    });
+    // no celular: as sub-abas viram chips no topo
+    const nav = $("#subnav");
+    nav.hidden = !subs.length;
+    nav.innerHTML = subs.map((a) => `<a href="${a.getAttribute("href")}" class="${a.dataset.sub === sub ? "ativo" : ""}">${esc(a.textContent)}</a>`).join("");
+    const atual = nav.querySelector(".ativo");
+    if (atual) nav.scrollLeft = Math.max(0, atual.offsetLeft - 16);
     $("#pagina").classList.remove("larga");
     if (rota === "portfolio") return window.PortfolioAdmin ? PortfolioAdmin.abrir($("#pagina"), partes[1] || "", partes[2] || "") : null;
     if (rota === "listas") return window.ListasAdmin ? ListasAdmin.abrir($("#pagina"), partes[1] || "") : null;
@@ -278,7 +296,7 @@
       </div>
       <div class="atalhos">
         <a class="btn primario" href="#/instagram/automacoes">${ICONES.chat}<span>Minhas automações</span></a>
-        <a class="btn" href="#/instagram/metricas">${ICONES.grafico}<span>Métricas do Instagram</span></a>
+        <a class="btn" href="#/instagram/metricas">${ICONES.grafico}<span>Métricas</span></a>
         <a class="btn" href="#/calendario">${ICONES.calendario}<span>Calendário</span></a>
         <a class="btn" href="#/portfolio">${ICONES.portfolio}<span>Meu portfólio</span></a>
       </div>`;
@@ -316,14 +334,10 @@
     $("#pagina").innerHTML = `
       ${avisoLocalHtml()}
       <div class="cabecalho">
-        <div><h1>Instagram</h1><p class="sub">Métricas da conta e respostas automáticas no direct.</p></div>
+        <div><h1>${aba === "metricas" ? "Métricas" : "Automações"}</h1><p class="sub">${aba === "metricas" ? "Como está a sua conta do Instagram." : "Respostas automáticas no direct do Instagram."}</p></div>
         ${aba === "automacoes" ? `<button class="btn primario" id="btn-nova">+ Nova automação</button>` : ""}
       </div>
       <div id="avisos"></div>
-      <div class="abas" role="tablist">
-        <a class="aba ${aba === "metricas" ? "ativo" : ""}" href="#/instagram/metricas" role="tab">Métricas</a>
-        <a class="aba ${aba === "automacoes" ? "ativo" : ""}" href="#/instagram/automacoes" role="tab">Automações</a>
-      </div>
       <div id="aba-conteudo"></div>`;
     if ($("#btn-nova")) $("#btn-nova").addEventListener("click", () => Editor.abrir(null));
     carregarAvisos();

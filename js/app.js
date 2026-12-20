@@ -237,6 +237,7 @@
     $("#menu").addEventListener("click", (e) => { if (e.target.closest("a")) menuAberto(false); });
     if (!location.hash || location.hash === "#") location.hash = "#/inicio";
     else rotear();
+    if (sb && window.Nuvem) Nuvem.iniciar(sb); // publis, ideias e roteiros iguais no computador e no celular
   }
 
   function rotear() {

@@ -45,10 +45,41 @@
       // e GRAVA a troca (senão o Quadro de produção continua com o id velho)
       let trocou = false;
       if (d && d.publis) d.publis.forEach((p) => { const t = p.origem === "trello" && idTrello(p.link); if (t && p.id !== t) { p.idAntigo = p.id; p.id = t; trocou = true; } });
+      if (d && d.publis && migrar(d)) trocou = true;
       if (trocou) localStorage.setItem(CHAVE, JSON.stringify(d));
       return d;
     } catch { return null; }
   };
+  /** Ajustes de uma vez só nos dados (cada um roda uma única vez, marcado em d.migracoes). */
+  function migrar(d) {
+    d.migracoes = d.migracoes || [];
+    let mudou = false;
+    if (!d.migracoes.includes("piccal-2027")) {
+      // mensal nova pedida por ela: igual ao iPad Free Notes, de jan a dez/2027, valor de cada mês em branco
+      const ipad = d.publis.find((p) => p.etapa === "mensal" && /ipad/i.test(p.titulo || ""));
+      if (!d.publis.some((p) => p.id === "piccal2027")) {
+        let modelo = [];
+        if (ipad) {
+          const c = JSON.parse(JSON.stringify(ipad));
+          garantirMeses(c);
+          const ult = c.meses.filter((x) => x.itens.length).pop();
+          modelo = ult ? ult.itens.map((x) => ({ t: x.t, ok: false })) : [];
+        }
+        const meses = [];
+        for (let m = 1; m <= 12; m++) meses.push({ m: `2027-${String(m).padStart(2, "0")}`, ok: false, itens: modelo.map((x) => ({ ...x })), fixo: null, bonus: null });
+        const i = ipad ? d.publis.indexOf(ipad) + 1 : 0;
+        d.publis.splice(i, 0, {
+          id: "piccal2027", titulo: "PicCal", etapa: "mensal", tipo: "Paga", moeda: "USD", valor: null,
+          agencia: ipad ? ipad.agencia || "" : "", etiquetas: [], descricao: "", prazo: "", concluido: false,
+          entregas: [], link: "", origem: "painel", meses,
+        });
+      }
+      d.migracoes.push("piccal-2027");
+      mudou = true;
+    }
+    return mudou;
+  }
+
   let dados = null; // { importadoEm, publis: [...] }
   const salvar = () => localStorage.setItem(CHAVE, JSON.stringify(dados));
   const nid = () => "p" + Math.random().toString(36).slice(2, 10);
@@ -261,7 +292,7 @@
   function tela(pag) {
     if (!dados || !dados.publis) return telaVazia(pag);
     const P = dados.publis;
-    const abas = [["andamento", "Andamento"], ["mensais", "Mensais"], ["cupons", "Cupons"], ["outras", "Outras listas"], ["finalizadas", "Finalizadas"]];
+    const abas = [["andamento", "Andamento"], ["finalizadas", "Finalizadas"]];
     const aReceber = P.filter((p) => p.etapa === "postado");
     const ano = String(new Date().getFullYear());
     const doAno = [...P.filter((p) => p.etapa === "finalizado" && (p.pagoEm || p.prazo || p.atividade || "").startsWith(ano)), ...mesesRecebidos(P).filter((x) => x.data.startsWith(ano))];
@@ -277,7 +308,7 @@
         <input class="campo pb-busca" id="pb-busca" type="search" placeholder="Pesquisar marca, briefing, cupom..." value="${esc(ui.busca)}">
       </div>
       <div id="pb-conteudo"></div>
-      <p class="pequeno pg-nota">Guardado na sua conta (computador e celular)${dados.importadoEm ? ` · importado do Trello em ${new Date(dados.importadoEm).toLocaleDateString("pt-BR")}` : ""}. "Baixar cópia" guarda um backup no aparelho.</p>`;
+      <p class="pequeno pg-nota">Mensais, cupons e outras listas ficam no <a href="#/producao">Kanban</a>. Guardado na sua conta (computador e celular)${dados.importadoEm ? ` · importado do Trello em ${new Date(dados.importadoEm).toLocaleDateString("pt-BR")}` : ""}. "Baixar cópia" guarda um backup no aparelho.</p>`;
     desenharConteudo();
   }
 
@@ -308,7 +339,7 @@
   }
 
   function desenharConteudo() {
-    const box = $("#pb-conteudo");
+    const box = secao || $("#pb-conteudo");
     if (!box) return;
     const P = filtrar(dados.publis);
     const daEtapa = (id) => P.filter((p) => p.etapa === id);
@@ -396,7 +427,7 @@
         }
         salvar();
         if (destino === "finalizado" && !eraPago) A.toast(`Pago ✓ ${p.valor != null ? dinheiro(p.valor, p.moeda) : ""}`);
-        tela(paginaAtual);
+        redesenhar();
       },
     });
   }
@@ -733,6 +764,9 @@
   }
 
   let paginaAtual = null;
+  let secao = null; // quando a aba é mostrada dentro do Kanban
+  const redesenhar = () => (secao ? desenharConteudo() : tela(paginaAtual));
+  const ABAS_FIN = ["andamento", "finalizadas"];
   function ligar(pag) {
     pag.onchange = (e) => { if (e.target.matches("[data-csv]") && e.target.files[0]) lerArquivo(e.target.files[0], pag); };
     pag.oninput = (e) => { if (e.target.id === "pb-busca") { ui.busca = e.target.value; desenharConteudo(); } };
@@ -747,15 +781,15 @@
       }
       if ((x = b("[data-pagar]"))) {
         const p = dados.publis.find((y) => y.id === x.dataset.pagar);
-        if (p) { moverPara(p, "finalizado"); salvar(); A.toast(`Pago ✓ ${p.valor != null ? dinheiro(p.valor, p.moeda) : ""}`); tela(pag); }
+        if (p) { moverPara(p, "finalizado"); salvar(); A.toast(`Pago ✓ ${p.valor != null ? dinheiro(p.valor, p.moeda) : ""}`); redesenhar(); }
         return;
       }
-      if (b("[data-recebi-varios]")) { await marcarVarios(); tela(pag); return; }
+      if (b("[data-recebi-varios]")) { await marcarVarios(); redesenhar(); return; }
       if ((x = b("[data-cupom]"))) {
         if (!dados) dados = { importadoEm: null, publis: [] };
         const nova = x.dataset.cupom === "novo";
         const p = nova ? { id: nid(), titulo: "", etapa: "cupons", descricao: "", tipo: "Permuta/Comissão", agencia: "", etiquetas: [], valor: null, moeda: "BRL", entregas: [], link: "", origem: "painel", cupom: { marca: "", codigos: [], link: "" } } : dados.publis.find((y) => y.id === x.dataset.cupom);
-        if (p && (await abrirCupom(p, nova))) tela(pag);
+        if (p && (await abrirCupom(p, nova))) redesenhar();
         return;
       }
       if ((x = b("[data-nova]"))) {
@@ -763,13 +797,13 @@
         const etapa = x.dataset.nova && ETAPA[x.dataset.nova] ? x.dataset.nova : "roteiro";
         const p = { id: nid(), titulo: "", etapa, descricao: "", prazo: "", concluido: false, tipo: "Paga", agencia: "", etiquetas: [], valor: null, moeda: "BRL", entregas: [], link: "", origem: "painel" };
         if (etapa === "finalizado") p.pagoEm = hojeYmd();
-        if (await abrirPubli(p, true)) tela(pag);
+        if (await abrirPubli(p, true)) redesenhar();
         else if (!dados.publis.length) { dados = null; }
         return;
       }
       if ((x = b("[data-publi]"))) {
         const p = dados.publis.find((y) => y.id === x.dataset.publi);
-        if (p && (await abrirPubli(p))) tela(pag);
+        if (p && (await abrirPubli(p))) redesenhar();
         return;
       }
       if (b("[data-backup]")) {
@@ -785,7 +819,8 @@
   function abrir(pag) {
     A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
     dados = ler();
-    paginaAtual = pag;
+    paginaAtual = pag; secao = null;
+    if (!ABAS_FIN.includes(ui.aba)) ui.aba = "andamento";
     pag.classList.add("larga");
     tela(pag);
     ligar(pag);
@@ -800,5 +835,15 @@
     return abrirPubli(p);
   }
 
-  window.Publis = { abrir, editar };
+  /** Mostra uma aba (mensais, cupons, outras, finalizadas) dentro de outra página (o Kanban). */
+  function mostrarAba(box, aba) {
+    A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
+    dados = ler() || { importadoEm: null, publis: [] };
+    secao = box; ui.aba = aba; ui.busca = "";
+    ligar(box);
+    if (!box.dataset.isolado) { box.addEventListener("click", (e) => e.stopPropagation()); box.dataset.isolado = "1"; } // não deixa o clique chegar no Kanban
+    desenharConteudo();
+  }
+
+  window.Publis = { abrir, editar, mostrarAba };
 })();

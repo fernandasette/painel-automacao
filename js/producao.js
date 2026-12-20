@@ -200,7 +200,20 @@
   // ------------------------------------------------------------------
   // Tela
   // ------------------------------------------------------------------
-  const ui = { filtro: localStorage.getItem("producao_filtro") || "tudo", postadosTodos: false };
+  const ABAS = [["quadro", "Quadro"], ["mensais", "Mensais"], ["cupons", "Cupons"], ["outras", "Outras listas"], ["finalizadas", "Finalizadas"]];
+  const abaSalva = localStorage.getItem("kanban_aba");
+  const ui = { filtro: localStorage.getItem("producao_filtro") || "tudo", postadosTodos: false, aba: ABAS.some(([id]) => id === abaSalva) ? abaSalva : "quadro" };
+
+  /** Quadro de conteúdo ou uma das listas das publis (mensais, cupons...), que vêm do Financeiro. */
+  function mostrarAba() {
+    $$("[data-pd-aba]").forEach((b) => { b.classList.toggle("ativo", b.dataset.pdAba === ui.aba); b.setAttribute("aria-selected", String(b.dataset.pdAba === ui.aba)); });
+    const quadro = ui.aba === "quadro";
+    $("#pd-area-quadro").hidden = !quadro;
+    const sec = $("#pd-secao");
+    sec.hidden = quadro;
+    const novo = $("[data-novo]"); if (novo) novo.hidden = !quadro;
+    if (!quadro && window.Publis && Publis.mostrarAba) Publis.mostrarAba(sec, ui.aba);
+  }
   let resumoTarefas = new Map();
 
   function avisoHtml() {
@@ -256,15 +269,23 @@
     pag.innerHTML = `
       ${A.cabecalho({ sobre: "Planejar", titulo: "Seu <em>kanban</em>", sub: "Do roteiro ao post: cada conteúdo e cada publi num quadro só, igual ao Trello.", acoes: `<button class="btn primario" data-novo>+ Conteúdo</button>` })}
       <div id="pd-aviso"></div>
+      <div class="segmentos pd-abas" role="tablist" aria-label="Partes do Kanban">
+        ${ABAS.map(([id, n]) => `<button type="button" role="tab" data-pd-aba="${id}" class="${ui.aba === id ? "ativo" : ""}" aria-selected="${ui.aba === id}">${n}</button>`).join("")}
+      </div>
+      <div id="pd-secao" hidden></div>
+      <div id="pd-area-quadro">
       <div class="pd-barra">
         <div class="segmentos" role="group" aria-label="Mostrar">
           ${[["tudo", "Tudo"], ["organicos", "Orgânicos"], ["publis", "Publis"]].map(([id, n]) => `<button type="button" data-filtro="${id}" class="${ui.filtro === id ? "ativo" : ""}">${n}</button>`).join("")}
         </div>
         <span class="pequeno" id="pd-dica">Arraste os cartões entre as colunas (no celular, segure o cartão um instante), ou toque na setinha.</span>
       </div>
-      <div class="pg-kanban pd-kanban" id="pd-quadro"><p class="muted">Carregando...</p></div>`;
+      <div class="pg-kanban pd-kanban" id="pd-quadro"><p class="muted">Carregando...</p></div>
+      </div>`;
 
     pag.onclick = async (e) => {
+      const ab = e.target.closest("[data-pd-aba]");
+      if (ab) { ui.aba = ab.dataset.pdAba; localStorage.setItem("kanban_aba", ui.aba); mostrarAba(); return; }
       const f = e.target.closest("[data-filtro]");
       if (f) { ui.filtro = f.dataset.filtro; localStorage.setItem("producao_filtro", ui.filtro); $$("[data-filtro]", pag).forEach((b) => b.classList.toggle("ativo", b === f)); return desenhar(); }
       if (e.target.closest("[data-novo]")) { if (await formConteudo(null)) desenhar(); return; }
@@ -286,6 +307,7 @@
       if (c && (await formConteudo(c))) desenhar();
     };
     ligarArrastar($("#pd-quadro", pag));
+    mostrarAba();
 
     await listar(true);
     $("#pd-aviso", pag).innerHTML = avisoHtml();

@@ -1460,7 +1460,7 @@ a.pl-col:hover { filter: brightness(.97); }
 .pl-sem-corpo { max-height: min(68vh, 760px); overflow-y: auto; overscroll-behavior: contain; margin-top: 2px; }
 .pl-sem-grade { display: grid; grid-template-columns: var(--gut) repeat(7, minmax(0, 1fr)); position: relative; padding-top: 8px; }
 .pl-sem-horas span { display: block; height: var(--h); font-size: 11px; color: var(--texto-3); text-align: right; padding-right: 8px; transform: translateY(-7px); font-variant-numeric: tabular-nums; }
-.pl-sem-col { position: relative; height: calc(var(--h) * 24); border-left: 1px solid var(--borda); cursor: pointer;
+.pl-sem-col { position: relative; height: calc(var(--h) * var(--n, 24)); border-left: 1px solid var(--borda); cursor: pointer;
   background-image: linear-gradient(to bottom, var(--borda) 1px, transparent 1px); background-size: 100% var(--h); }
 .pl-sem-col.hoje { background-color: color-mix(in srgb, var(--destaque-suave) 45%, transparent); }
 .pl-sem-ev { position: absolute; border: 0; border-radius: 8px; background: var(--cor); color: #fff; padding: 4px 6px; text-align: left; cursor: pointer; overflow: hidden; display: flex; flex-direction: column; gap: 1px; font: inherit; box-shadow: 0 0 0 1px #fff; z-index: 1; }
@@ -1607,3 +1607,5 @@ article.pb-card { display: grid; }
 @media (max-width: 760px) { .pl-coluna { gap: 12px; } #pl-topo > * { margin-bottom: 12px; } }
 .pl-coluna > .pl-kpis { margin-bottom: 0; }
 .pg-cor-troca span { font-family: var(--fonte); }
+
+.pd-abas { margin-bottom: 14px; flex-wrap: wrap; }

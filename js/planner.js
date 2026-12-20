@@ -787,6 +787,8 @@
   const cal = { mes: null, sel: null, eventos: [], st: null, modo: localStorage.getItem("cal_modo") === "mes" ? "mes" : "semana" };
   const domingoDe = (d) => maisDias(dia0(d), -d.getDay()); // a semana começa no domingo, igual à Google Agenda
   const ALTURA_HORA = 48; // px por hora na visão da semana
+  /** No celular a semana começa às 5h (madrugada some, os compromissos ficam mais pra cima). */
+  const horaIni = () => (matchMedia("(max-width: 760px)").matches ? 5 : 0);
 
   async function telaCalendario(pag) {
     const hoje = dia0(new Date());
@@ -845,7 +847,7 @@
       if (slot && !e.target.closest("[data-ev]")) {
         if (cal.st && !cal.st.conectado) { A.toast("Conecte a Google Agenda primeiro"); return; }
         const r = slot.getBoundingClientRect();
-        const hora = Math.max(0, Math.min(23, Math.floor((e.clientY - r.top) / ALTURA_HORA)));
+        const hora = Math.max(0, Math.min(23, horaIni() + Math.floor((e.clientY - r.top) / ALTURA_HORA)));
         if (await formEvento(null, deYmd(slot.dataset.slot), hora)) carregarMes();
         return;
       }
@@ -1020,6 +1022,7 @@
     const todoDia = dias.map((d) => evs.filter((ev) => ev.diaInteiro && tocaODia(ev, d)));
     const temTodoDia = todoDia.some((l) => l.length);
     const agora = new Date();
+    const hi = horaIni(), nHoras = 24 - hi;
     box.innerHTML = `
       <div class="pl-sem-cab">
         <span class="pl-sem-gutter"></span>
@@ -1030,21 +1033,21 @@
         ${todoDia.map((l) => `<div>${l.map((ev) => `<button type="button" class="pl-sem-chip" data-ev="${esc(uid(ev))}" style="--cor:${corDe(ev)}">${esc(ev.titulo)}</button>`).join("")}</div>`).join("")}
       </div>` : ""}
       <div class="pl-sem-corpo">
-        <div class="pl-sem-grade" style="--h:${ALTURA_HORA}px">
-          <div class="pl-sem-horas">${Array.from({ length: 24 }, (_, h) => `<span>${h ? `${pad(h)}:00` : ""}</span>`).join("")}</div>
+        <div class="pl-sem-grade" style="--h:${ALTURA_HORA}px;--n:${nHoras}">
+          <div class="pl-sem-horas">${Array.from({ length: nHoras }, (_, i) => `<span>${i || hi ? `${pad(i + hi)}:00` : ""}</span>`).join("")}</div>
           ${dias.map((d) => {
             const doDia = evs.filter((ev) => !ev.diaInteiro && tocaODia(ev, d));
-            const base = dia0(d).getTime(), fimDia = maisDias(d, 1).getTime();
+            const base = dia0(d).getTime() + hi * 3600e3, fimDia = maisDias(d, 1).getTime();
             return `<div class="pl-sem-col ${mesmoDia(d, hoje) ? "hoje" : ""}" data-slot="${ymd(d)}">
               ${arrumarColunas(doDia).map((it) => {
-                const a = Math.max(it.ini, base), b = Math.min(it.fim, fimDia);
+                const a = Math.max(it.ini, base), b = Math.max(a + 15 * 60e3, Math.min(it.fim, fimDia));
                 const top = ((a - base) / 3600e3) * ALTURA_HORA, alt = Math.max(18, ((b - a) / 3600e3) * ALTURA_HORA - 2);
                 const larg = 100 / it.cols;
                 return `<button type="button" class="pl-sem-ev ${alt < 34 ? "curto" : ""}" data-ev="${esc(uid(it.ev))}" style="--cor:${corDe(it.ev)};top:${top}px;height:${alt}px;left:calc(${it.col * larg}% + 1px);width:calc(${larg}% - 3px)" title="${esc(it.ev.titulo)} · ${horario(it.ev, d)}">
                   <b>${esc(it.ev.titulo)}</b>${alt >= 34 ? `<span>${horario(it.ev, d)}</span>` : ""}
                 </button>`;
               }).join("")}
-              ${mesmoDia(d, hoje) ? `<i class="pl-sem-agora" style="top:${((agora - base) / 3600e3) * ALTURA_HORA}px"></i>` : ""}
+              ${mesmoDia(d, hoje) && agora >= base ? `<i class="pl-sem-agora" style="top:${((agora - base) / 3600e3) * ALTURA_HORA}px"></i>` : ""}
             </div>`;
           }).join("")}
         </div>
@@ -1060,7 +1063,7 @@
     const corpo = $(".pl-sem-corpo");
     if (!corpo) return;
     const h = new Date().getHours();
-    corpo.scrollTop = Math.max(0, (h >= 7 && h <= 20 ? h - 1 : 7) * ALTURA_HORA);
+    corpo.scrollTop = Math.max(0, ((h >= 7 && h <= 20 ? h - 1 : 7) - horaIni()) * ALTURA_HORA);
   }
 
   function desenharDia() {

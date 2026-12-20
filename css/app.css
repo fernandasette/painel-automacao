@@ -1399,3 +1399,12 @@ a.pl-col:hover { filter: brightness(.97); }
   .pd-form-grade { grid-template-columns: 1fr; }
   #pd-dica { display: none; }
 }
+
+/* Sugestões "O que gravar" (Ideias) */
+.sg-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: -4px 0 10px; }
+.sg-aviso { color: var(--erro); margin: 0 0 8px; }
+.pg-sug.sg b { line-height: 1.3; }
+.sg-acoes { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.sg-acoes .btn.contorno { background: rgba(255, 255, 255, .7); }
+#pg-sugestoes { display: grid; gap: 10px; }
+#pg-sugestoes .sg-topo, #pg-sugestoes .sg-aviso { margin-bottom: 0; }

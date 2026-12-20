@@ -6,6 +6,11 @@
 //  - totais dos últimos 30 dias (alcance, visualizações, interações, contas engajadas)
 //  - público dos seguidores (gênero, idade e cidades)
 // Cada parte é opcional: se a API recusar uma, as outras continuam.
+//
+// Com { modo: "ideias" } devolve, pra página Ideias ("O que gravar"):
+//  - os posts dos últimos 90 dias com alcance, salvamentos e compartilhamentos
+//  - as PERGUNTAS dos comentários dos posts recentes (só o texto, sem quem
+//    comentou, e sem as respostas da própria conta)
 // =====================================================================
 import { conta, CORS, exigeAdmin, graph, json, motivoPt } from "../_shared/ig.ts";
 
@@ -23,6 +28,7 @@ Deno.serve(async (req) => {
   const perfil = await graph(`/${conta()}`, { params: { fields: "username,followers_count,media_count" } });
   if (!perfil.ok) return json({ conectado: false, erro: motivoPt(perfil.error) });
   if (modo === "alcance") return json({ conectado: true, username: perfil.data.username, ...(await dadosAlcance(dias)) });
+  if (modo === "ideias") return json({ conectado: true, username: perfil.data.username, ...(await dadosIdeias(perfil.data.username)) });
 
   const ate = Math.floor(Date.now() / 1000);
   const desde = ate - 15 * 86400;
@@ -118,4 +124,62 @@ async function dadosAlcance(dias: number) {
 
   const avisos = [rSerie, rTotal, rMidia].filter((r) => !r.ok).map((r) => motivoPt(r.error));
   return { dias, serie, total, posts, avisos };
+}
+
+// ---------------------------------------------------------------------
+// Ideias: o que deu certo e o que o público pergunta
+// ---------------------------------------------------------------------
+const RE_PERGUNTA = /\?|^(qual|quais|onde|aonde|como|quanto|quantos|quantas|quando|que|o que|tem|vc|voce|você|vcs|me passa|manda|link)\b/i;
+
+async function dadosIdeias(usuario: string) {
+  const rMidia = await graph(`/${conta()}/media`, {
+    params: { fields: "id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count", limit: "50" },
+  });
+  if (!rMidia.ok) return { posts: [], perguntas: [], avisos: [motivoPt(rMidia.error)] };
+  const limite = Date.now() - 90 * 864e5;
+  const midias = (rMidia.data?.data ?? []).filter((m: any) => new Date(m.timestamp).getTime() >= limite);
+
+  // números de cada post (no máximo 25 chamadas)
+  const numeros = await Promise.all(midias.slice(0, 25).map(async (m: any) => {
+    let r = await graph(`/${m.id}/insights`, { params: { metric: "reach,saved,shares" } });
+    if (!r.ok) r = await graph(`/${m.id}/insights`, { params: { metric: "reach" } });
+    if (!r.ok) return {};
+    const o: Record<string, number> = {};
+    for (const d of r.data?.data ?? []) {
+      const v = d?.values?.[0]?.value ?? d?.total_value?.value;
+      if (typeof v === "number") o[d.name] = v;
+    }
+    return o;
+  }));
+  const posts = midias.map((m: any, i: number) => {
+    const n: Record<string, number> = numeros[i] ?? {};
+    return {
+      id: m.id,
+      tipo: m.media_product_type === "REELS" ? "Reels" : m.media_type === "CAROUSEL_ALBUM" ? "Carrossel" : m.media_type === "VIDEO" ? "Reels" : "Foto",
+      legenda: (m.caption ?? "").slice(0, 200),
+      link: m.permalink,
+      data: m.timestamp,
+      curtidas: m.like_count ?? null,
+      comentarios: m.comments_count ?? null,
+      alcance: n.reach ?? null,
+      salvos: n.saved ?? null,
+      compart: n.shares ?? null,
+    };
+  });
+
+  // perguntas nos comentários dos 15 posts mais recentes que têm comentário
+  const comComentario = midias.filter((m: any) => (m.comments_count ?? 0) > 0).slice(0, 15);
+  let falhouComentarios = false;
+  const listas = await Promise.all(comComentario.map(async (m: any) => {
+    const r = await graph(`/${m.id}/comments`, { params: { fields: "text,timestamp,username,like_count", limit: "50" } });
+    if (!r.ok) { falhouComentarios = true; return []; }
+    return (r.data?.data ?? [])
+      .filter((c: any) => c.username !== usuario && RE_PERGUNTA.test(String(c.text ?? "").trim()))
+      .map((c: any) => ({ texto: String(c.text).slice(0, 200), post: m.id, data: c.timestamp, curtidas: c.like_count ?? 0 }));
+  }));
+  const perguntas = listas.flat();
+
+  const avisos: string[] = [];
+  if (falhouComentarios && !perguntas.length) avisos.push("Não consegui ler os comentários dos posts.");
+  return { posts, perguntas, avisos };
 }

@@ -475,11 +475,12 @@
       <a class="pl-link" href="#/producao">Abrir quadro ${SETA}</a>`;
   }
 
-  async function criarDeIdeia(texto) {
+  async function criarDeIdeia(texto, extra = {}) {
     A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
     await listar();
     const noCol = (cache || []).filter((x) => x.etapa === "ideia");
-    return !!(await gravar({ titulo: String(texto).slice(0, 300), formato: "Reels", etapa: "ideia", ordem: (noCol.length ? Math.max(...noCol.map((x) => x.ordem)) : 0) + 1 }));
+    const formato = FORMATOS.some(([f]) => f === extra.formato) ? extra.formato : "Reels";
+    return !!(await gravar({ titulo: String(texto).slice(0, 300), formato, notas: String(extra.notas || ""), etapa: "ideia", ordem: (noCol.length ? Math.max(...noCol.map((x) => x.ordem)) : 0) + 1 }));
   }
 
   window.Producao = { abrir, miniInicio, criarDeIdeia };

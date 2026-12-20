@@ -60,13 +60,11 @@
         </section>
         <section class="pl-card pg-sugestoes">
           ${titulo("Sugestões", "O que <em>gravar</em>")}
-          <p class="pl-txt">Em breve, a partir dos seus posts que mais alcançaram e das perguntas dos comentários:</p>
-          <div class="pg-sug" style="--bg:var(--pessego)"><span class="sobre">Deu certo</span><b>“5 lugares em BH” alcançou 3× a sua média</b><span>Faça a parte 2 com cafés.</span></div>
-          <div class="pg-sug" style="--bg:var(--lavanda)"><span class="sobre">Perguntaram</span><b>“Qual a base que você usa?”</b><span>Apareceu em 14 comentários.</span></div>
-          <div class="pg-sug" style="--bg:var(--salvia)"><span class="sobre">Série</span><b>Diário da casa nova</b><span>Seus posts da obra têm mais salvamentos.</span></div>
+          <div id="pg-sugestoes"></div>
         </section>
       </div>`;
     desenhar();
+    if (window.Sugestoes) Sugestoes.desenhar($("#pg-sugestoes"));
     $("#pg-ideia-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const i = $("#pg-ideia");

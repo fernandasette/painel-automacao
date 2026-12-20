@@ -51,7 +51,7 @@
     const desenhar = () => {
       const lista = ler("ideias_v1", []).map((i, k) => ({ ...i, k })).filter(daRede);
       $("#pg-ideias-lista").innerHTML = lista.length
-        ? lista.map((i) => `<li><span>${esc(i.t)}</span><button class="btn contorno pequeno" data-quadro="${i.k}" title="Levar pro Quadro de produção">Pro quadro ${SETA_P}</button><button class="btn fantasma pequeno" data-apagar="${i.k}" aria-label="Apagar ideia">✕</button></li>`).join("")
+        ? lista.map((i) => `<li><span>${esc(i.t)}</span><button class="btn contorno pequeno" data-quadro="${i.k}" title="Levar pro Kanban">Pro quadro ${SETA_P}</button><button class="btn fantasma pequeno" data-apagar="${i.k}" aria-label="Apagar ideia">✕</button></li>`).join("")
         : `<li class="pg-vazio">Nenhuma ideia pro ${REDES[rede]} ainda. Escreva acima e aperte Enter.</li>`;
     };
     const montar = () => {
@@ -63,7 +63,7 @@
       if (window.Sugestoes) Sugestoes.desenhar($("#pg-sugestoes"), false, rede);
     };
     pag.innerHTML = `
-      ${A.cabecalho({ sobre: "Planejar", titulo: "Banco de <em>ideias</em>", sub: "Anote na hora que a ideia aparecer. Depois é só mandar pro quadro de produção.",
+      ${A.cabecalho({ sobre: "Planejar", titulo: "Banco de <em>ideias</em>", sub: "Anote na hora que a ideia aparecer. Depois é só mandar pro Kanban.",
         acoes: `<div class="segmentos" role="group" aria-label="Rede">${Object.entries(REDES).map(([k, n]) => `<button type="button" data-rede="${k}">${n}</button>`).join("")}</div>` })}
       <div class="pg-duas">
         <section class="pl-card">
@@ -192,41 +192,51 @@
   // ------------------------------------------------------------------
   // MARCA (cores, fontes, palavras e prompt pro Claude)
   // ------------------------------------------------------------------
-  const CORES_MARCA = [
-    ["Rosa vivo", "#E0457F", "#fff"], ["Rosa claro", "#FF649D", "#fff"], ["Manteiga", "#FCE96A", "#231F20"], ["Creme", "#FBF2EB", "#231F20"],
-    ["Pêssego", "#F9DCCB", "#231F20"], ["Sálvia", "#DDE7CF", "#231F20"], ["Tinta", "#231F20", "#fff"],
-  ];
-  const PROMPT_PADRAO = `Use a minha marca em tudo que fizer pra mim (carrosséis, roteiros, legendas, artes, páginas).
-
-QUEM SOU
-Fernanda Sette (@fehsette), criadora de conteúdo UGC em Belo Horizonte.
-
-CORES
-Rosa vivo #E0457F · Rosa claro #FF649D · Amarelo manteiga #FCE96A · Creme #FBF2EB · Texto #231F20
-
-FONTES
-Títulos: Fraunces (serifa, com uma palavra em itálico rosa). Texto: Outfit.
-
-REGRAS DE DESIGN
-Carrossel 1080×1350 (4:5), margem de 80px, título nunca colado no topo.
-
-TOM DE VOZ
-(escreva aqui como você fala: expressões, gírias, o que evita)`;
-
   function telaMarca(pag) {
-    const pal = ler("marca_v1", {});
-    const salvar = () => gravar("marca_v1", pal);
+    const M = window.Marca;
+    let pal = M.dados();
+    const salvar = () => M.salvar(pal);
+    const prompt = () => M.atualizarPrompt(pal.prompt, pal);
+    const opcoesFonte = (sel) => M.fontesDisponiveis(pal).map((f) => `<option value="${esc(f)}" ${f === sel ? "selected" : ""}>${esc(f)}${M.FONTES_PAINEL.includes(f) ? "" : " (enviada)"}</option>`).join("");
+    const coresHtml = () => `${M.cores(pal).map(([n, hex], i) => `
+      <div class="pg-cor" style="--bg:${esc(hex)};--tx:${M.corTexto(hex)}">
+        <button type="button" class="pg-cor-x" data-cor-x="${i}" aria-label="Tirar ${esc(n)} da paleta" title="Tirar da paleta">✕</button>
+        <label class="pg-cor-troca" title="Trocar a cor"><input type="color" value="${esc(hex)}" data-cor-hex="${i}" aria-label="Cor ${esc(n)}"><span>trocar</span></label>
+        <input class="pg-cor-nome" value="${esc(n)}" data-cor-nome="${i}" aria-label="Nome da cor">
+        <button type="button" class="pg-cor-cod" data-hex="${esc(hex)}" title="Copiar ${esc(hex)}">${esc(hex.toUpperCase())}</button>
+      </div>`).join("")}
+      ${M.cores(pal).length < 12 ? `<button type="button" class="pg-cor pg-cor-nova" data-cor-nova><span>+</span>Nova cor</button>` : ""}`;
+    const fontesHtml = () => {
+      const f = M.fontes(pal);
+      return `
+        <div class="pg-fontes-grade">
+          <div class="pg-fonte" style="--bg:var(--creme)">
+            <div class="grupo"><label for="pg-f-tit">Fonte dos títulos</label><select class="campo" id="pg-f-tit" data-fonte="fonteTitulo">${opcoesFonte(f.titulo)}</select></div>
+            <p class="pg-fonte-titulo" style="font-family:'${esc(f.titulo)}', serif">Bom dia, <em>Fernanda</em></p>
+          </div>
+          <div class="pg-fonte" style="--bg:var(--creme)">
+            <div class="grupo"><label for="pg-f-txt">Fonte do texto</label><select class="campo" id="pg-f-txt" data-fonte="fonteTexto">${opcoesFonte(f.texto)}</select></div>
+            <p class="pg-fonte-texto" style="font-family:'${esc(f.texto)}', sans-serif">Conteúdo que conversa com quem assiste. Aa Bb Cc 123</p>
+          </div>
+        </div>
+        <div class="pg-fonte-enviar">
+          <label class="btn contorno">Enviar uma fonte<input type="file" accept=".ttf,.otf,.woff,.woff2" data-fonte-arquivo hidden></label>
+          <span class="pequeno">Arquivo .ttf, .otf, .woff ou .woff2. Ela vira opção aqui e, escolhida, passa a ser a fonte do Carrossel Studio.</span>
+        </div>
+        ${M.enviadas(pal).length ? `<div class="pg-fontes-enviadas">${M.enviadas(pal).map((x) => `<span class="pg-tag" style="font-family:'${esc(x.nome)}'">${esc(x.nome)} <button type="button" class="link-btn" data-fonte-x="${esc(x.nome)}" aria-label="Apagar ${esc(x.nome)}">✕</button></span>`).join("")}</div>` : ""}`;
+    };
     pag.innerHTML = `
       ${A.cabecalho({ sobre: "Marca", titulo: "Tudo que faz ser <em>seu</em>", sub: "Cores, fontes, palavras e o prompt que ensina o Claude a usar a sua marca.", acoes: `<button class="btn primario" data-copiar-prompt>Copiar prompt da marca</button>` })}
       <section class="pl-card pg-marca-cores">
         ${titulo("Paleta", "Suas <em>cores</em>")}
-        <div class="pg-cores">${CORES_MARCA.map(([n, hex, tx]) => `<button class="pg-cor" data-hex="${hex}" style="--bg:${hex};--tx:${tx}" title="Copiar ${hex}"><b>${n}</b><span>${hex}</span></button>`).join("")}</div>
-        <p class="pequeno">Toque numa cor pra copiar o código.</p>
+        <div class="pg-cores" id="pg-cores">${coresHtml()}</div>
+        <p class="pequeno">Toque em "trocar" pra escolher outra cor, no nome pra renomear e no código pra copiar. O prompt e a paleta "Minha marca" do Carrossel mudam juntos.</p>
       </section>
       <div class="pg-duas">
         <section class="pl-card pg-prompt">
           ${titulo("Cole em qualquer chat de IA", "Prompt da <em>marca</em>")}
-          <textarea class="campo pg-prompt-texto" id="pg-prompt" rows="12">${esc(pal.prompt || PROMPT_PADRAO)}</textarea>
+          <textarea class="campo pg-prompt-texto" id="pg-prompt" rows="14">${esc(prompt())}</textarea>
+          <p class="pequeno">As linhas de CORES e FONTES se atualizam sozinhas. O resto você escreve do seu jeito.</p>
           <div class="pg-rot-acoes"><button class="btn primario" data-copiar-prompt>Copiar</button><button class="btn fantasma" data-restaurar>Voltar ao modelo</button></div>
         </section>
         <section class="pl-card">
@@ -234,29 +244,72 @@ TOM DE VOZ
           <div class="grupo"><label for="pg-tagline">Frase da marca</label><input class="campo" id="pg-tagline" data-marca="tagline" value="${esc(pal.tagline || "")}" placeholder="Ex.: conteúdo de verdade, do jeitinho mineiro"></div>
           <div class="grupo"><label for="pg-bio">Bio</label><textarea class="campo" id="pg-bio" data-marca="bio" rows="3" placeholder="A bio do seu Instagram">${esc(pal.bio || "")}</textarea></div>
           <div class="grupo"><label for="pg-midia">Pra marcas</label><textarea class="campo" id="pg-midia" data-marca="midia" rows="3" placeholder="Seu texto de apresentação pro mídia kit">${esc(pal.midia || "")}</textarea></div>
-          <p class="pequeno">Salva sozinho, neste navegador.</p>
+          <p class="pequeno">Salva sozinho, na sua conta.</p>
         </section>
       </div>
       <section class="pl-card pg-fontes">
         ${titulo("Tipografia", "Suas <em>fontes</em>")}
-        <div class="pg-fontes-grade">
-          <div class="pg-fonte" style="--bg:var(--creme)"><span class="sobre">Títulos · Fraunces</span><p class="pg-fonte-titulo">Bom dia, <em>Fernanda</em></p></div>
-          <div class="pg-fonte" style="--bg:var(--creme)"><span class="sobre">Texto · Outfit</span><p class="pg-fonte-texto">Conteúdo que conversa com quem assiste. Aa Bb Cc 123</p></div>
-        </div>
+        <div id="pg-fontes">${fontesHtml()}</div>
       </section>`;
 
+    const mudouMarca = (redesenharCores = true) => {
+      if (pal.prompt) pal.prompt = prompt();
+      salvar();
+      $("#pg-prompt").value = prompt();
+      if (redesenharCores) $("#pg-cores").innerHTML = coresHtml();
+    };
+    M.carregarFontes(pal).then(() => { if ($("#pg-fontes")) $("#pg-fontes").innerHTML = fontesHtml(); });
+
+    let timerCor = null;
     pag.oninput = (e) => {
-      const k = e.target.dataset.marca || (e.target.id === "pg-prompt" ? "prompt" : null);
+      const t = e.target;
+      if (t.dataset.corHex !== undefined) {
+        const l = M.cores(pal); l[Number(t.dataset.corHex)][1] = t.value.toUpperCase(); pal.cores = l;
+        const card = t.closest(".pg-cor"); card.style.setProperty("--bg", t.value); card.style.setProperty("--tx", M.corTexto(t.value));
+        card.querySelector(".pg-cor-cod").textContent = t.value.toUpperCase(); card.querySelector(".pg-cor-cod").dataset.hex = t.value.toUpperCase();
+        clearTimeout(timerCor); timerCor = setTimeout(() => mudouMarca(false), 250);
+        return;
+      }
+      if (t.dataset.corNome !== undefined) { const l = M.cores(pal); l[Number(t.dataset.corNome)][0] = t.value; pal.cores = l; mudouMarca(false); return; }
+      const k = t.dataset.marca || (t.id === "pg-prompt" ? "prompt" : null);
       if (!k) return;
-      pal[k] = e.target.value; salvar();
+      pal[k] = t.value; salvar();
+    };
+    pag.onchange = async (e) => {
+      const t = e.target;
+      if (t.dataset.fonte) { pal[t.dataset.fonte] = t.value; mudouMarca(false); $("#pg-fontes").innerHTML = fontesHtml(); A.toast(`${t.value} ${t.dataset.fonte === "fonteTitulo" ? "nos títulos" : "no texto"} ✓`); return; }
+      if (t.matches("[data-fonte-arquivo]") && t.files[0]) {
+        A.toast("Enviando a fonte...");
+        try {
+          const nome = await M.enviarFonte(t.files[0]);
+          pal = M.dados();
+          if (!pal.fonteTitulo || M.FONTES_PAINEL.includes(pal.fonteTitulo)) pal.fonteTitulo = nome; // a fonte nova vira a dos títulos
+          mudouMarca(false);
+          $("#pg-fontes").innerHTML = fontesHtml();
+          A.toast(`${nome} enviada ✓ Agora é a fonte dos títulos (e do Carrossel)`, 4200);
+        } catch (err) { A.alerta("Não deu pra enviar a fonte", esc(err.message || "erro")); }
+      }
     };
     pag.onclick = async (e) => {
       const c = e.target.closest("[data-hex]");
       if (c) return copiar(c.dataset.hex, `${c.dataset.hex} copiado ✓`);
+      if (e.target.closest("[data-cor-nova]")) { const l = M.cores(pal); l.push(["Nova cor", "#B8A1E3"]); pal.cores = l; mudouMarca(); return; }
+      const x = e.target.closest("[data-cor-x]");
+      if (x) {
+        const l = M.cores(pal);
+        if (l.length <= 2) { A.toast("A paleta precisa de pelo menos 2 cores"); return; }
+        if (!(await A.confirmar("Tirar essa cor?", `${esc(l[Number(x.dataset.corX)][0])} sai da paleta.`, { sim: "Tirar" }))) return;
+        l.splice(Number(x.dataset.corX), 1); pal.cores = l; mudouMarca(); return;
+      }
+      const fx = e.target.closest("[data-fonte-x]");
+      if (fx) {
+        if (!(await A.confirmar("Apagar a fonte?", `${esc(fx.dataset.fonteX)} sai das opções.`, { sim: "Apagar", perigo: true }))) return;
+        M.apagarFonte(fx.dataset.fonteX); pal = M.dados(); $("#pg-fontes").innerHTML = fontesHtml(); $("#pg-prompt").value = prompt(); return;
+      }
       if (e.target.closest("[data-copiar-prompt]")) return copiar($("#pg-prompt").value, "Prompt copiado ✓ Cole no app do Claude");
       if (e.target.closest("[data-restaurar]")) {
-        if (!(await A.confirmar("Voltar ao modelo?", "O texto do prompt volta pro modelo original.", { sim: "Voltar" }))) return;
-        delete pal.prompt; salvar(); $("#pg-prompt").value = PROMPT_PADRAO;
+        if (!(await A.confirmar("Voltar ao modelo?", "O texto do prompt volta pro modelo (com as suas cores e fontes atuais).", { sim: "Voltar" }))) return;
+        delete pal.prompt; salvar(); $("#pg-prompt").value = prompt();
       }
     };
   }

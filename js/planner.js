@@ -158,12 +158,13 @@
   // ------------------------------------------------------------------
   // Formulário de compromisso (novo / editar)
   // ------------------------------------------------------------------
-  async function formEvento(ev, diaPadrao) {
+  async function formEvento(ev, diaPadrao, horaPadrao) {
     const novo = !ev;
     const p = ev ? periodo(ev) : null;
     const d0 = p ? p.ini : diaPadrao || new Date();
     let ini = "09:00", fim = "10:00";
     if (p && !ev.diaInteiro) { ini = hm(p.ini); fim = hm(p.fim); }
+    else if (!p && typeof horaPadrao === "number") { const h = Math.min(horaPadrao, 22); ini = `${pad(h)}:00`; fim = `${pad(h + 1)}:00`; }
     else if (!p && mesmoDia(d0, new Date())) {
       const h = Math.min(new Date().getHours() + 1, 22);
       ini = `${pad(h)}:00`; fim = `${pad(h + 1)}:00`;
@@ -340,8 +341,10 @@
     const tile = (cor, href, nome, txt) => `<a class="pl-tile" style="--bg:var(--${cor})" href="${href}"><b>${nome}</b><span>${txt}</span><em>Abrir ${SETA}</em></a>`;
     pag.innerHTML = `
       ${A.avisoLocalHtml()}
-      ${A.cabecalho({ sobre: diaLongo(hoje), titulo: `${saudacao()}, <em>${esc(nomeDela())}</em>`, acoes: `<button class="btn primario" data-novo>+ Compromisso</button>` })}
-      <div class="pl-kpis">
+      ${A.cabecalho({ sobre: diaLongo(hoje), titulo: `${saudacao()}, <em>${esc(nomeDela())}</em>`, acoes: `<button class="btn fantasma" data-arrumar title="Escolher a ordem dos blocos">Arrumar</button><button class="btn primario" data-novo>+ Compromisso</button>` })}
+      <div class="pl-arrumando" id="pl-arrumando" hidden></div>
+      <div id="pl-topo"></div>
+      <div class="pl-kpis" data-bloco="numeros">
         <section class="pl-card pl-kpi" aria-label="Alcance dos últimos 7 dias">
           <span class="sobre">Alcance · 7 dias</span>
           <div id="kpi-alcance"><span class="pl-kpi-num">…</span></div>
@@ -356,8 +359,9 @@
         </section>
       </div>
 
-      <div class="pl-grade">
-        <section class="pl-card pl-hoje" aria-label="Hoje">
+      <div class="pl-grade"><div class="pl-coluna" id="pl-col-a"></div><div class="pl-coluna" id="pl-col-b"></div></div>
+      <div id="pl-blocos" hidden>
+        <section class="pl-card pl-hoje" data-bloco="dia" aria-label="Hoje">
           <div class="sec-tit"><span class="sobre">Agenda</span><h2 class="tit-serif">Seu <em>dia</em></h2></div>
           <div class="pl-hoje-corpo">
             <div class="pl-data">
@@ -370,17 +374,17 @@
           </div>
         </section>
 
-        <section class="pl-card pl-atalhos" aria-label="Atalhos">
+        <section class="pl-card pl-atalhos" data-bloco="atalhos" aria-label="Atalhos">
           <div class="sec-tit"><span class="sobre">Atalhos</span><h2 class="tit-serif">Ir <em>direto</em></h2></div>
           <div class="pl-tiles">
             ${tile("pessego", "#/planner/calendario", "Calendário", "Sua agenda do mês")}
-            ${tile("manteiga", "#/producao", "Produção", "Quadro de conteúdos")}
+            ${tile("manteiga", "#/producao", "Kanban", "Quadro de conteúdos")}
             ${tile("salvia", "#/carrossel", "Carrossel Studio", "Monte um carrossel")}
             ${tile("rosinha", "#/roteiros", "Roteiros", "Escreva o próximo vídeo")}
           </div>
         </section>
 
-        <section class="pl-card pl-alcance" aria-label="Alcance">
+        <section class="pl-card pl-alcance" data-bloco="alcance" aria-label="Alcance">
           <div class="pl-card-topo">
             <div class="sec-tit"><span class="sobre">Instagram</span><h2 class="tit-serif">Alcance dos <em>posts</em></h2></div>
             <div class="segmentos" role="group" aria-label="Período">
@@ -390,23 +394,22 @@
           <div id="pl-alcance"><p class="muted">Carregando...</p></div>
         </section>
 
-        <div class="pl-dir">
-          <section class="pl-card pl-afazer" aria-label="Pra fazer">
+          <section class="pl-card pl-afazer" data-bloco="afazer" aria-label="Pra fazer">
             <div class="sec-tit"><span class="sobre">Tarefas</span><h2 class="tit-serif">Pra <em>fazer</em></h2></div>
             <div id="pl-afazer"><p class="muted">Carregando...</p></div>
           </section>
-          <section class="pl-card pl-ideias" aria-label="O que gravar essa semana">
+          <section class="pl-card pl-ideias" data-bloco="ideias" aria-label="O que gravar essa semana">
             <div class="sec-tit"><span class="sobre">Ideias</span><h2 class="tit-serif">O que <em>gravar</em></h2></div>
             <p class="pl-txt">Ideias a partir dos posts que mais deram certo e das perguntas que aparecem nos seus comentários.</p>
             <a class="pl-link" href="#/ideias">Ver ideias ${SETA}</a>
           </section>
-          <section class="pl-card pl-producao" aria-label="Produção">
-            <div class="sec-tit"><span class="sobre">Produção</span><h2 class="tit-serif">Quadro de <em>conteúdo</em></h2></div>
+          <section class="pl-card pl-producao" data-bloco="kanban" aria-label="Kanban">
+            <div class="sec-tit"><span class="sobre">Kanban</span><h2 class="tit-serif">Quadro de <em>conteúdo</em></h2></div>
             <div id="pl-producao"><p class="muted">Carregando...</p></div>
           </section>
-        </div>
       </div>`;
 
+    arrumarInicio();
     pag.onclick = aoClicarHoje;
     carregarAgendaHoje();
     carregarAlcance();
@@ -419,6 +422,81 @@
       if (!hojeEstado.manual) desenharProx();
     }, 60_000);
   }
+
+  // ------------------------------------------------------------------
+  // Arrumar o Início: ordem dos blocos, uma pro computador e outra pro celular
+  // ------------------------------------------------------------------
+  const BLOCOS = { numeros: "Números", dia: "Seu dia", atalhos: "Atalhos", alcance: "Alcance dos posts", afazer: "Pra fazer", ideias: "O que gravar", kanban: "Kanban" };
+  const LAYOUT_PADRAO = {
+    pc: { a: ["dia", "atalhos", "alcance"], b: ["afazer", "ideias", "kanban"], topo: ["numeros"], ocultos: [] },
+    cel: { lista: ["dia", "numeros", "afazer", "atalhos", "alcance", "ideias", "kanban"], ocultos: [] },
+  };
+  const ehCel = () => window.innerWidth < 760;
+  let editandoInicio = false;
+  function lerLayout() {
+    let l; try { l = JSON.parse(localStorage.getItem("inicio_layout_v1")) || {}; } catch { l = {}; }
+    const pc = { ...LAYOUT_PADRAO.pc, ...(l.pc || {}) }, cel = { ...LAYOUT_PADRAO.cel, ...(l.cel || {}) };
+    // bloco novo (de uma versão futura) entra no fim
+    const todosPc = [...pc.topo, ...pc.a, ...pc.b];
+    Object.keys(BLOCOS).forEach((k) => { if (!todosPc.includes(k)) pc.b.push(k); if (!cel.lista.includes(k)) cel.lista.push(k); });
+    return { pc, cel };
+  }
+  const gravarLayout = (l) => localStorage.setItem("inicio_layout_v1", JSON.stringify(l));
+
+  /** Põe cada bloco no lugar (sem recarregar nada). */
+  function arrumarInicio() {
+    const a = $("#pl-col-a"), b = $("#pl-col-b"), topo = $("#pl-topo"), guarda = $("#pl-blocos");
+    if (!a) return;
+    const L = lerLayout(), cel = ehCel();
+    const bloco = (k) => document.querySelector(`[data-bloco="${k}"]`);
+    const ocultos = cel ? L.cel.ocultos : L.pc.ocultos;
+    const por = (lista, onde) => lista.forEach((k) => { const el = bloco(k); if (!el) return; el.hidden = ocultos.includes(k) && !editandoInicio; el.classList.toggle("pl-oculto", ocultos.includes(k)); onde.appendChild(el); });
+    if (cel) { por(L.cel.lista, a); }
+    else { por(L.pc.topo, topo); por(L.pc.a, a); por(L.pc.b, b); }
+    guarda.hidden = true;
+    $(".pl-grade").classList.toggle("uma-coluna", cel || !b.children.length);
+    document.querySelectorAll("[data-bloco]").forEach((el) => {
+      let barra = el.querySelector(":scope > .pl-bloco-barra");
+      if (!editandoInicio) { if (barra) barra.remove(); return; }
+      if (!barra) { barra = document.createElement("div"); barra.className = "pl-bloco-barra"; el.prepend(barra); }
+      const k = el.dataset.bloco, oculto = ocultos.includes(k);
+      barra.innerHTML = `<span>${BLOCOS[k]}</span>
+        <button type="button" data-bl="sobe" data-k="${k}" aria-label="Subir ${BLOCOS[k]}" title="Subir">↑</button>
+        <button type="button" data-bl="desce" data-k="${k}" aria-label="Descer ${BLOCOS[k]}" title="Descer">↓</button>
+        ${cel ? "" : `<button type="button" data-bl="lado" data-k="${k}" aria-label="Mudar ${BLOCOS[k]} de lado" title="Mudar de coluna">⇄</button>`}
+        <button type="button" data-bl="ver" data-k="${k}" aria-pressed="${!oculto}" title="${oculto ? "Mostrar" : "Esconder"}">${oculto ? "Mostrar" : "Esconder"}</button>`;
+    });
+    const aviso = $("#pl-arrumando");
+    aviso.hidden = !editandoInicio;
+    if (editandoInicio) aviso.innerHTML = `<div><b>Arrumando o Início do ${cel ? "celular" : "computador"}.</b> Use as setinhas pra mudar a ordem${cel ? "" : " e ⇄ pra trocar de coluna"}. O ${cel ? "computador" : "celular"} tem a arrumação dele.</div><button type="button" class="btn pequeno" data-bl="padrao">Voltar ao padrão</button><button type="button" class="btn primario pequeno" data-arrumar>Pronto</button>`;
+    const bt = document.querySelector(".cabecalho [data-arrumar]");
+    if (bt) bt.textContent = editandoInicio ? "Pronto" : "Arrumar";
+  }
+
+  function mexerBloco(acao, k) {
+    const L = lerLayout(), cel = ehCel();
+    if (acao === "padrao") { if (cel) L.cel = { ...LAYOUT_PADRAO.cel, lista: [...LAYOUT_PADRAO.cel.lista], ocultos: [] }; else L.pc = JSON.parse(JSON.stringify(LAYOUT_PADRAO.pc)); }
+    else if (acao === "ver") {
+      const o = cel ? L.cel.ocultos : L.pc.ocultos, i = o.indexOf(k);
+      i >= 0 ? o.splice(i, 1) : o.push(k);
+    } else if (cel) {
+      const l = L.cel.lista, i = l.indexOf(k), j = acao === "sobe" ? i - 1 : i + 1;
+      if (j >= 0 && j < l.length) [l[i], l[j]] = [l[j], l[i]];
+    } else {
+      const col = ["topo", "a", "b"].find((c) => L.pc[c].includes(k)), l = L.pc[col], i = l.indexOf(k);
+      if (acao === "lado") { l.splice(i, 1); (col === "a" ? L.pc.b : L.pc.a).unshift(k); }
+      else {
+        const j = acao === "sobe" ? i - 1 : i + 1;
+        if (j >= 0 && j < l.length) [l[i], l[j]] = [l[j], l[i]];
+        else if (acao === "sobe" && col !== "topo" && i === 0) { l.splice(i, 1); L.pc.topo.push(k); }      // sobe pro topo (largura toda)
+        else if (acao === "desce" && col === "topo" && i === l.length - 1) { l.splice(i, 1); L.pc.a.unshift(k); }
+      }
+    }
+    gravarLayout(L);
+    arrumarInicio();
+  }
+  let larguraAntes = ehCel();
+  window.addEventListener("resize", () => { if (ehCel() !== larguraAntes) { larguraAntes = ehCel(); arrumarInicio(); } });
 
   /** Barrinhas do cartão de número (a última fica em rosa forte). */
   function miniBarras(valores) {
@@ -460,6 +538,10 @@
 
   async function aoClicarHoje(e) {
     const pag = e.currentTarget;
+    if (e.target.closest("[data-arrumar]")) { editandoInicio = !editandoInicio; arrumarInicio(); if (editandoInicio) window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    const bl = e.target.closest("[data-bl]");
+    if (bl) { mexerBloco(bl.dataset.bl, bl.dataset.k); return; }
+    if (editandoInicio && e.target.closest("[data-bloco] a, [data-bloco] button")) { e.preventDefault(); return; } // arrumando: não navega
     const nav = e.target.closest("[data-nav]");
     if (nav) {
       const max = maxIdx();
@@ -702,7 +784,9 @@
   // ------------------------------------------------------------------
   // CALENDÁRIO
   // ------------------------------------------------------------------
-  const cal = { mes: null, sel: null, eventos: [], st: null };
+  const cal = { mes: null, sel: null, eventos: [], st: null, modo: localStorage.getItem("cal_modo") === "mes" ? "mes" : "semana" };
+  const domingoDe = (d) => maisDias(dia0(d), -d.getDay()); // a semana começa no domingo, igual à Google Agenda
+  const ALTURA_HORA = 48; // px por hora na visão da semana
 
   async function telaCalendario(pag) {
     const hoje = dia0(new Date());
@@ -719,13 +803,19 @@
           <div class="pl-cal-topo">
             <h2 id="pl-mes-tit"></h2>
             <div class="pl-cal-nav">
+              <div class="segmentos pl-modo" role="group" aria-label="Ver por">
+                <button type="button" data-modo="semana">Semana</button><button type="button" data-modo="mes">Mês</button>
+              </div>
               <button class="btn pequeno" data-hoje>Hoje</button>
-              <button class="pl-seta" data-mes="-1" aria-label="Mês anterior">‹</button>
-              <button class="pl-seta" data-mes="1" aria-label="Próximo mês">›</button>
+              <button class="pl-seta" data-mes="-1" aria-label="Anterior">‹</button>
+              <button class="pl-seta" data-mes="1" aria-label="Próximo">›</button>
             </div>
           </div>
-          <div class="pl-cal-semana">${SEMANA_CURTA.map((s) => `<span>${s}</span>`).join("")}</div>
-          <div class="pl-cal-grade" id="pl-grade"></div>
+          <div id="pl-vista-mes">
+            <div class="pl-cal-semana">${SEMANA_CURTA.map((s) => `<span>${s}</span>`).join("")}</div>
+            <div class="pl-cal-grade" id="pl-grade"></div>
+          </div>
+          <div id="pl-vista-semana" class="pl-sem"></div>
         </section>
         <section class="pl-card pl-dia" id="pl-dia" aria-live="polite"></section>
       </div>
@@ -734,14 +824,46 @@
     ligarConexao($("#pl-conexao"), () => telaCalendario(pag));
     ligarConexao($("#pl-conectado"), () => telaCalendario(pag));
     pag.onclick = async (e) => {
+      const mo = e.target.closest("[data-modo]");
+      if (mo) {
+        if (mo.dataset.modo === cal.modo) return;
+        cal.modo = mo.dataset.modo;
+        localStorage.setItem("cal_modo", cal.modo);
+        cal.mes = new Date(cal.sel.getFullYear(), cal.sel.getMonth(), 1);
+        aplicarModo();
+        return carregarMes();
+      }
       const m = e.target.closest("[data-mes]");
-      if (m) { cal.mes = new Date(cal.mes.getFullYear(), cal.mes.getMonth() + Number(m.dataset.mes), 1); return carregarMes(); }
+      if (m) {
+        if (cal.modo === "semana") {
+          cal.sel = maisDias(domingoDe(cal.sel), 7 * Number(m.dataset.mes));
+          cal.mes = new Date(cal.sel.getFullYear(), cal.sel.getMonth(), 1);
+        } else cal.mes = new Date(cal.mes.getFullYear(), cal.mes.getMonth() + Number(m.dataset.mes), 1);
+        return carregarMes();
+      }
+      const slot = e.target.closest("[data-slot]");
+      if (slot && !e.target.closest("[data-ev]")) {
+        if (cal.st && !cal.st.conectado) { A.toast("Conecte a Google Agenda primeiro"); return; }
+        const r = slot.getBoundingClientRect();
+        const hora = Math.max(0, Math.min(23, Math.floor((e.clientY - r.top) / ALTURA_HORA)));
+        if (await formEvento(null, deYmd(slot.dataset.slot), hora)) carregarMes();
+        return;
+      }
       if (e.target.closest("[data-hoje]")) {
         const h = dia0(new Date());
         cal.sel = h;
+        if (cal.modo === "semana") { cal.mes = new Date(h.getFullYear(), h.getMonth(), 1); await carregarMes(); rolarProAgora(); return; }
         const mudou = cal.mes.getMonth() !== h.getMonth() || cal.mes.getFullYear() !== h.getFullYear();
         cal.mes = new Date(h.getFullYear(), h.getMonth(), 1);
         return mudou ? carregarMes() : (desenharGrade(), desenharDia());
+      }
+      const ds = e.target.closest("[data-dia-sem]");
+      if (ds) {
+        cal.sel = deYmd(ds.dataset.diaSem);
+        cal.modo = "mes"; localStorage.setItem("cal_modo", "mes");
+        cal.mes = new Date(cal.sel.getFullYear(), cal.sel.getMonth(), 1);
+        aplicarModo();
+        return carregarMes();
       }
       const cel = e.target.closest("[data-dia]");
       if (cel) {
@@ -772,6 +894,7 @@
       }
     };
 
+    aplicarModo();
     desenharGrade(); desenharDia();
     cal.st = await Agenda.status();
     if (!$("#pl-grade")) return;
@@ -794,6 +917,26 @@
         <i></i>${esc(a.nome)}${a.principal ? ' <small>principal</small>' : ""}</button>`).join("");
   }
 
+  /** Semana ou mês: troca o que aparece e destaca o botão. */
+  function aplicarModo() {
+    const sem = cal.modo === "semana";
+    $$("[data-modo]").forEach((b) => { b.classList.toggle("ativo", b.dataset.modo === cal.modo); b.setAttribute("aria-pressed", String(b.dataset.modo === cal.modo)); });
+    const vm = $("#pl-vista-mes"), vs = $("#pl-vista-semana");
+    if (vm) vm.hidden = sem;
+    if (vs) vs.hidden = !sem;
+    const lay = $(".pl-cal-layout");
+    if (lay) lay.classList.toggle("semana", sem);
+    const dia = $("#pl-dia");
+    if (dia) dia.hidden = sem;
+    $$("[data-mes]").forEach((b) => b.setAttribute("aria-label", (b.dataset.mes === "-1" ? "Anterior" : "Próxima") + (sem ? " semana" : " mês")));
+  }
+
+  /** O que carregar da agenda: a semana ou as semanas do mês. */
+  function faixa() {
+    if (cal.modo === "semana") { const ini = domingoDe(cal.sel); return { ini, fim: maisDias(ini, 7) }; }
+    return faixaDoMes();
+  }
+
   function faixaDoMes() {
     const prim = cal.mes;
     const ini = maisDias(prim, -prim.getDay());
@@ -805,12 +948,12 @@
   async function carregarMes() {
     desenharGrade();
     if (!cal.st || !cal.st.conectado) return;
-    const { ini, fim } = faixaDoMes();
-    const pedido = ymd(cal.mes);
+    const { ini, fim } = faixa();
+    const pedido = cal.modo + ymd(ini);
     $("#pl-grade").classList.add("carregando");
     const r = await Agenda.eventos(ini, fim);
     const grade = $("#pl-grade");
-    if (!grade || pedido !== ymd(cal.mes)) return; // trocou de mês no meio
+    if (!grade || pedido !== cal.modo + ymd(faixa().ini)) return; // trocou de mês/semana no meio
     grade.classList.remove("carregando");
     if (!r || r.erro) {
       if (r && r.desconectado) { cal.st = { configurado: true, conectado: false }; $("#pl-conexao").innerHTML = htmlConexao(cal.st, false); $("#pl-conectado").innerHTML = ""; }
@@ -824,6 +967,7 @@
   function desenharGrade() {
     const grade = $("#pl-grade");
     if (!grade) return;
+    if (cal.modo === "semana") return desenharSemana();
     $("#pl-mes-tit").textContent = `${MESES[cal.mes.getMonth()]} ${cal.mes.getFullYear()}`;
     const { ini, semanas } = faixaDoMes();
     const hoje = dia0(new Date());
@@ -840,6 +984,83 @@
         </button>`;
     }
     grade.innerHTML = html;
+  }
+
+  // ------------------------------------------------------------------
+  // Visão da semana (estilo Google Agenda: dias lado a lado, horas na esquerda)
+  // ------------------------------------------------------------------
+  /** Distribui os compromissos que se cruzam lado a lado (colunas). */
+  function arrumarColunas(evs) {
+    const itens = evs.map((ev) => ({ ev, ini: periodo(ev).ini.getTime(), fim: Math.max(periodo(ev).fim.getTime(), periodo(ev).ini.getTime() + 20 * 60e3) }))
+      .sort((a, b) => a.ini - b.ini || b.fim - a.fim);
+    let grupo = [], fimGrupo = 0;
+    const fechar = () => { const n = Math.max(...grupo.map((x) => x.col)) + 1; grupo.forEach((x) => (x.cols = n)); grupo = []; };
+    for (const it of itens) {
+      if (grupo.length && it.ini >= fimGrupo) fechar(), (fimGrupo = 0);
+      const usadas = new Set(grupo.filter((x) => x.fim > it.ini).map((x) => x.col));
+      it.col = 0; while (usadas.has(it.col)) it.col++;
+      grupo.push(it); fimGrupo = Math.max(fimGrupo, it.fim);
+    }
+    if (grupo.length) fechar();
+    return itens;
+  }
+
+  function desenharSemana() {
+    const box = $("#pl-vista-semana");
+    if (!box) return;
+    const ini = domingoDe(cal.sel);
+    const dias = Array.from({ length: 7 }, (_, i) => maisDias(ini, i));
+    const fim = dias[6];
+    $("#pl-mes-tit").textContent = ini.getMonth() === fim.getMonth()
+      ? `${MESES[ini.getMonth()]} ${ini.getFullYear()}`
+      : `${MESES[ini.getMonth()].slice(0, 3)} – ${MESES[fim.getMonth()].slice(0, 3)} ${fim.getFullYear()}`;
+    const hoje = dia0(new Date());
+    const evs = visiveis(cal.eventos);
+    const rolagemAntes = box.querySelector(".pl-sem-corpo") ? box.querySelector(".pl-sem-corpo").scrollTop : null;
+    const todoDia = dias.map((d) => evs.filter((ev) => ev.diaInteiro && tocaODia(ev, d)));
+    const temTodoDia = todoDia.some((l) => l.length);
+    const agora = new Date();
+    box.innerHTML = `
+      <div class="pl-sem-cab">
+        <span class="pl-sem-gutter"></span>
+        ${dias.map((d) => `<button type="button" class="pl-sem-dia ${mesmoDia(d, hoje) ? "hoje" : ""} ${d < hoje ? "passou" : ""}" data-dia-sem="${ymd(d)}" aria-label="${diaLongo(d)}"><small>${SEMANA_CURTA[d.getDay()].slice(0, 1).toUpperCase()}</small><b>${d.getDate()}</b></button>`).join("")}
+      </div>
+      ${temTodoDia ? `<div class="pl-sem-todo">
+        <span class="pl-sem-gutter pequeno">dia todo</span>
+        ${todoDia.map((l) => `<div>${l.map((ev) => `<button type="button" class="pl-sem-chip" data-ev="${esc(uid(ev))}" style="--cor:${corDe(ev)}">${esc(ev.titulo)}</button>`).join("")}</div>`).join("")}
+      </div>` : ""}
+      <div class="pl-sem-corpo">
+        <div class="pl-sem-grade" style="--h:${ALTURA_HORA}px">
+          <div class="pl-sem-horas">${Array.from({ length: 24 }, (_, h) => `<span>${h ? `${pad(h)}:00` : ""}</span>`).join("")}</div>
+          ${dias.map((d) => {
+            const doDia = evs.filter((ev) => !ev.diaInteiro && tocaODia(ev, d));
+            const base = dia0(d).getTime(), fimDia = maisDias(d, 1).getTime();
+            return `<div class="pl-sem-col ${mesmoDia(d, hoje) ? "hoje" : ""}" data-slot="${ymd(d)}">
+              ${arrumarColunas(doDia).map((it) => {
+                const a = Math.max(it.ini, base), b = Math.min(it.fim, fimDia);
+                const top = ((a - base) / 3600e3) * ALTURA_HORA, alt = Math.max(18, ((b - a) / 3600e3) * ALTURA_HORA - 2);
+                const larg = 100 / it.cols;
+                return `<button type="button" class="pl-sem-ev ${alt < 34 ? "curto" : ""}" data-ev="${esc(uid(it.ev))}" style="--cor:${corDe(it.ev)};top:${top}px;height:${alt}px;left:calc(${it.col * larg}% + 1px);width:calc(${larg}% - 3px)" title="${esc(it.ev.titulo)} · ${horario(it.ev, d)}">
+                  <b>${esc(it.ev.titulo)}</b>${alt >= 34 ? `<span>${horario(it.ev, d)}</span>` : ""}
+                </button>`;
+              }).join("")}
+              ${mesmoDia(d, hoje) ? `<i class="pl-sem-agora" style="top:${((agora - base) / 3600e3) * ALTURA_HORA}px"></i>` : ""}
+            </div>`;
+          }).join("")}
+        </div>
+      </div>
+      ${!cal.st || cal.st.conectado ? "" : `<p class="pequeno" style="margin-top:10px">Conecte a agenda pra ver seus compromissos.</p>`}`;
+    const corpo = box.querySelector(".pl-sem-corpo");
+    if (rolagemAntes !== null) corpo.scrollTop = rolagemAntes;
+    else rolarProAgora();
+  }
+
+  /** Rola a semana pra mostrar a partir de 1h antes de agora (ou das 7h). */
+  function rolarProAgora() {
+    const corpo = $(".pl-sem-corpo");
+    if (!corpo) return;
+    const h = new Date().getHours();
+    corpo.scrollTop = Math.max(0, (h >= 7 && h <= 20 ? h - 1 : 7) * ALTURA_HORA);
   }
 
   function desenharDia() {

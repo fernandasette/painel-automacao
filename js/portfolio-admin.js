@@ -626,12 +626,7 @@
       if (!document.body.contains(pag)) return;
       return sub === "enviar" ? window.PortfolioVideos.enviar(pag) : window.PortfolioVideos.meus(pag, extra);
     }
-    if (sub === "vitrine") {
-      pag.classList.add("larga");
-      pag.innerHTML = `<div class="cabecalho"><div><span class="sobre">Portfólio</span><h1>Vitrine de <em>vídeos</em></h1><p class="sub">Os vídeos da pasta do Drive, pra escolher quais entram no portfólio.</p></div></div><div id="pf-vitrine"></div>`;
-      raiz = null; iframe = null;
-      return window.Vitrine.abrir(pag.querySelector("#pf-vitrine"));
-    }
+    if (sub === "vitrine") { location.replace("#/portfolio/enviar"); return; } // a Vitrine (Drive) saiu: agora é tudo pelo Enviar vídeo
     pag.classList.add("larga");
     pag.innerHTML = `<p class="muted">Carregando portfólio...</p>`;
     if (!carregado) await carregar();
@@ -881,7 +876,7 @@
         const { k, i } = listaDe(b.dataset.apagarItem);
         const arr = pegar(k);
         const L = schemaLista(k);
-        if (!(await A().confirmar("Apagar?", `"${L.rotulo(arr[i])}" sai do portfólio.${arr[i] && arr[i].driveId ? " Na Vitrine ele fica marcado com 👎." : ""}`, { sim: "Apagar", perigo: true }))) return;
+        if (!(await A().confirmar("Apagar?", `"${L.rotulo(arr[i])}" sai do portfólio.${arr[i] && arr[i].driveId ? "" : ""}`, { sim: "Apagar", perigo: true }))) return;
         if (arr[i] && arr[i].driveId && window.Vitrine) await window.Vitrine.definirVoto(arr[i].driveId, "nao");
         arr.splice(i, 1);
         redesenharSecao(secaoDe(b) || secaoDaLista(k));

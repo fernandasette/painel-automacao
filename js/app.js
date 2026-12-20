@@ -196,15 +196,15 @@
   // Menu lateral: seções e páginas. "pag" é a chave que o rotear() acende.
   const MENU = [
     [null, [["inicio", "#/inicio", "Início"]]],
-    ["Planejar", [["calendario", "#/planner/calendario", "Calendário"], ["tarefas", "#/tarefas", "Tarefas"], ["producao", "#/producao", "Produção"], ["ideias", "#/ideias", "Ideias"]]],
+    ["Planejar", [["calendario", "#/planner/calendario", "Calendário"], ["tarefas", "#/tarefas", "Tarefas"], ["producao", "#/producao", "Kanban"], ["ideias", "#/ideias", "Ideias"]]],
     ["Criar", [["roteiros", "#/roteiros", "Roteiros"], ["carrossel", "#/carrossel", "Carrossel Studio"]]],
-    ["Medir", [["metricas", "#/instagram/metricas", "Instagram"], ["tiktok", "#/tiktok", "TikTok"], ["publis", "#/publis", "Publis"]]],
+    ["Medir", [["metricas", "#/instagram/metricas", "Instagram"], ["tiktok", "#/tiktok", "TikTok"], ["publis", "#/publis", "Financeiro"]]],
     ["Marca", [["marca", "#/marca", "Marca"], ["portfolio", "#/portfolio", "Portfólio"]]],
     ["Automação", [["automacoes", "#/instagram/automacoes", "Automações"], ["listas", "#/listas", "Listas"]]],
   ];
   // sub-abas que aparecem em pílulas no topo da página
   const SUBABAS = {
-    portfolio: [["", "#/portfolio", "Editar"], ["enviar", "#/portfolio/enviar", "Enviar vídeo"], ["videos", "#/portfolio/videos", "Meus vídeos"], ["vitrine", "#/portfolio/vitrine", "Vitrine (Drive)"]],
+    portfolio: [["", "#/portfolio", "Editar"], ["enviar", "#/portfolio/enviar", "Enviar vídeo"], ["videos", "#/portfolio/videos", "Meus vídeos"]],
   };
   const PAGINAS_NOVAS = ["tarefas", "producao", "ideias", "roteiros", "carrossel", "publis", "marca", "tiktok"];
   const NOME_MARCA = `<span>fernanda</span><span>sette</span>`;

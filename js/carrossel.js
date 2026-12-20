@@ -122,10 +122,12 @@
   // ------------------------------------------------------------------
   // Desenho
   // ------------------------------------------------------------------
+  // fontes da marca (página Marca): se ela escolheu uma, o Carrossel usa
+  const fonteMarca = (campo) => { const d = window.Marca ? Marca.dados() : {}; return d[campo] ? `"${String(d[campo]).replace(/"/g, "")}", ` : ""; };
   const F = {
-    forte: (px) => `800 ${px}px "Bricolage Grotesque", "Outfit", sans-serif`,
-    medio: (px) => `600 ${px}px "Outfit", sans-serif`,
-    leve: (px) => `400 ${px}px "Outfit", sans-serif`,
+    forte: (px) => `800 ${px}px ${fonteMarca("fonteTitulo")}"Bricolage Grotesque", "Outfit", sans-serif`,
+    medio: (px) => `600 ${px}px ${fonteMarca("fonteTexto")}"Outfit", sans-serif`,
+    leve: (px) => `400 ${px}px ${fonteMarca("fonteTexto")}"Outfit", sans-serif`,
     script: (px) => `700 ${px}px "Caveat", cursive`,
     mono: (px) => `400 ${px}px "Space Mono", ui-monospace, monospace`,
   };
@@ -637,8 +639,14 @@
   async function abrir(pag) {
     A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
     if (!st) carregar();
+    // "Minha marca" sempre com as cores atuais da página Marca
+    if (window.Marca) {
+      PALETAS.marca = Marca.paletaCarrossel();
+      if (st.paleta === "marca") st.pal = { ...PALETAS.marca };
+    }
     pag.innerHTML = `<p class="muted">Abrindo o studio...</p>`;
     try {
+      if (window.Marca) await Marca.carregarFontes();
       await Promise.all([F.forte(100), F.medio(40), F.leve(40), F.script(80), F.mono(30)].map((f) => document.fonts.load(f)));
     } catch { /* desenha com a fonte reserva */ }
     await carregarFotos();

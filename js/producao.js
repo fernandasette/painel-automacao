@@ -148,7 +148,7 @@
       titulo: `${tipo === "gravar" ? "🎬 Gravar" : "📲 Postar"}: ${c.titulo}`,
       diaInteiro: !hora, data, dataFim: data,
       inicio: hora || "09:00", fim: hora ? somaMin(hora, tipo === "gravar" ? 60 : 15) : "10:00",
-      local: "", descricao: `Do quadro de produção do painel (${c.formato}).`, agenda,
+      local: "", descricao: `Do Kanban do painel (${c.formato}).`, agenda,
     };
     let r = await p.Agenda.salvar(ev && ev.id ? { ...dados, id: ev.id, agendaOriginal: ev.agenda } : dados);
     if (r && r.erro && ev && ev.id) r = await p.Agenda.salvar(dados); // apagado no Google: cria de novo
@@ -182,7 +182,7 @@
   function moverPubli(id, col) {
     const d = lerJSON("publis_v1", null);
     if (!d || !d.publis) return;
-    const p = d.publis.find((x) => x.id === id);
+    const p = d.publis.find((x) => x.id === id || x.idAntigo === id);
     if (!p) return;
     p.etapa = COL_PUBLI[col];
     localStorage.setItem("publis_v1", JSON.stringify(d));
@@ -220,7 +220,7 @@
   function cardHtml(item) {
     if (item.publi) {
       const p = item.publi;
-      return `<article class="pd-card publi" draggable="true" data-card="p:${esc(p.id)}">
+      return `<article class="pd-card publi" data-card="p:${esc(p.id)}">
         <div class="pd-card-topo"><span class="pd-tag publi">Publi</span>${p.tipo ? `<span class="pd-tag">${esc(p.tipo)}</span>` : ""}</div>
         <b>${esc(tituloPubli(p))}</b>
         ${p.prazo ? `<div class="pd-datas"><span class="${difDias(p.prazo) < 0 && p.etapa !== "postado" ? "pd-atraso" : ""}">📅 ${dataCurta(p.prazo)}</span></div>` : ""}
@@ -229,7 +229,7 @@
     }
     const c = item.c;
     const r = resumoTarefas.get(`conteudo:${c.id}`);
-    return `<article class="pd-card" draggable="true" data-card="c:${esc(c.id)}">
+    return `<article class="pd-card" data-card="c:${esc(c.id)}">
       <div class="pd-card-topo"><span class="pd-tag" style="--cor:${COR_FORMATO[c.formato] || "#E0457F"}">${esc(c.formato)}</span>${c.roteiro_titulo ? `<span class="pd-tag claro" title="Tem roteiro">📝 roteiro</span>` : ""}</div>
       <b>${esc(c.titulo)}</b>
       ${datasHtml(c)}
@@ -254,13 +254,13 @@
     A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
     pag.classList.add("larga");
     pag.innerHTML = `
-      ${A.cabecalho({ sobre: "Planejar", titulo: "Quadro de <em>produção</em>", sub: "Do roteiro ao post: cada conteúdo e cada publi num lugar só.", acoes: `<button class="btn primario" data-novo>+ Conteúdo</button>` })}
+      ${A.cabecalho({ sobre: "Planejar", titulo: "Seu <em>kanban</em>", sub: "Do roteiro ao post: cada conteúdo e cada publi num quadro só, igual ao Trello.", acoes: `<button class="btn primario" data-novo>+ Conteúdo</button>` })}
       <div id="pd-aviso"></div>
       <div class="pd-barra">
         <div class="segmentos" role="group" aria-label="Mostrar">
           ${[["tudo", "Tudo"], ["organicos", "Orgânicos"], ["publis", "Publis"]].map(([id, n]) => `<button type="button" data-filtro="${id}" class="${ui.filtro === id ? "ativo" : ""}">${n}</button>`).join("")}
         </div>
-        <span class="pequeno" id="pd-dica">Arraste os cartões entre as colunas, ou toque na setinha.</span>
+        <span class="pequeno" id="pd-dica">Arraste os cartões entre as colunas (no celular, segure o cartão um instante), ou toque na setinha.</span>
       </div>
       <div class="pg-kanban pd-kanban" id="pd-quadro"><p class="muted">Carregando...</p></div>`;
 
@@ -328,33 +328,15 @@
   }
 
   function ligarArrastar(box) {
-    let arrastando = null;
-    box.addEventListener("dragstart", (e) => {
-      const card = e.target.closest("[data-card]");
-      if (!card) return;
-      arrastando = card.dataset.card;
-      e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/plain", arrastando);
-      setTimeout(() => card.classList.add("arrastando"), 0);
-    });
-    box.addEventListener("dragend", () => { arrastando = null; $$(".arrastando, .pd-sobre", box).forEach((x) => x.classList.remove("arrastando", "pd-sobre")); });
-    box.addEventListener("dragover", (e) => {
-      const col = e.target.closest("[data-col]");
-      if (!col || !arrastando) return;
-      e.preventDefault();
-      $$(".pd-sobre", box).forEach((x) => x !== col && x.classList.remove("pd-sobre"));
-      col.classList.add("pd-sobre");
-    });
-    box.addEventListener("drop", async (e) => {
-      const col = e.target.closest("[data-col]");
-      if (!col || !arrastando) return;
-      e.preventDefault();
-      const alvo = e.target.closest("[data-card]");
-      const [tipo, id] = [arrastando.slice(0, 1), arrastando.slice(2)];
-      const antes = alvo && alvo.dataset.card.startsWith("c:") && alvo.dataset.card !== arrastando ? alvo.dataset.card.slice(2) : null;
-      arrastando = null;
-      await mover(tipo, id, col.dataset.col, antes);
-      desenhar();
+    if (!window.Arrastar) return;
+    Arrastar.ligar(box, {
+      item: "[data-card]", coluna: "[data-col]", ignorar: "[data-avancar]",
+      aoSoltar: async (card, col, antesEl) => {
+        const k = card.dataset.card, [tipo, id] = [k.slice(0, 1), k.slice(2)];
+        const antes = antesEl && antesEl.dataset.card.startsWith("c:") ? antesEl.dataset.card.slice(2) : null;
+        await mover(tipo, id, col.dataset.col, antes);
+        desenhar();
+      },
     });
   }
 

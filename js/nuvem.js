@@ -1,6 +1,6 @@
 // =====================================================================
 // Sincroniza com a nuvem (tabela painel_dados, sql/11) o que as páginas
-// guardam no navegador: publis, banco de ideias e roteiros. Assim o
+// guardam no navegador: publis, banco de ideias, roteiros, a marca e a arrumação do Início. Assim o
 // computador e o celular mostram a mesma coisa.
 //
 // Como funciona: toda vez que uma página grava uma dessas chaves no
@@ -13,7 +13,7 @@
 (function () {
   "use strict";
 
-  const CHAVES = ["publis_v1", "ideias_v1", "roteiros_v1"];
+  const CHAVES = ["publis_v1", "ideias_v1", "roteiros_v1", "marca_v1", "inicio_layout_v1"];
   const META = "nuvem_meta";
   const TABELA = "painel_dados";
   const gravarOrig = Storage.prototype.setItem;
@@ -105,7 +105,7 @@
   async function puxarERedesenhar() {
     const mudou = await puxar();
     // redesenha a página aberta (se não tiver nenhuma janela aberta por cima)
-    const usa = /^#\/(inicio|publis|producao|ideias|roteiros|tarefas)\b/.test(location.hash);
+    const usa = /^#\/(inicio|publis|producao|ideias|roteiros|tarefas|marca)\b/.test(location.hash);
     if (mudou && usa && !document.querySelector(".modal, [role=dialog]")) {
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     }

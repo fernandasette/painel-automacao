@@ -39,34 +39,6 @@
   // ------------------------------------------------------------------
   // TAREFAS (prévia)
   // ------------------------------------------------------------------
-  function telaTarefas(pag) {
-    const comp = (cor, quando, nome, cat, itens) => {
-      const feitos = itens.filter((i) => i[0]).length;
-      return `
-        <section class="pl-card pg-tarefa">
-          <div class="pg-tarefa-topo"><span class="pg-tag" style="--cor:${cor}">${esc(cat)}</span><span class="pequeno">${esc(quando)}</span></div>
-          <h3 class="pg-tarefa-tit">${esc(nome)}</h3>
-          <div class="pg-tarefa-prog"><div class="pl-progresso"><i style="width:${Math.round((feitos / itens.length) * 100)}%"></i></div><span>${feitos} de ${itens.length}</span></div>
-          <ul class="pg-lista">${itens.map(([f, t]) => check(f, t)).join("")}</ul>
-          <span class="pg-add">+ Adicionar tarefa</span>
-        </section>`;
-    };
-    pag.innerHTML = `
-      ${A.cabecalho({ sobre: "Planejar", titulo: "Suas <em>tarefas</em>", sub: "Tudo o que precisa ficar pronto antes de cada compromisso." })}
-      ${breve("Cada compromisso da agenda vai ter a lista do que fazer antes (ex.: pedir o buquê, escrever o roteiro), com prazo e lembrete aparecendo no Início.")}
-      <div class="pg-tarefas">
-        <section class="pl-card pg-prioridades">
-          ${titulo("Essa semana", "Prioridades")}
-          <ul class="pg-lista">${check(true, "Responder as marcas")}${check(false, "Gravar 3 reels em lote")}${check(false, "Fechar o planejamento de janeiro")}</ul>
-          <span class="pg-add">+ Adicionar prioridade</span>
-        </section>
-        ${comp("#E67C73", "qui · 14:00", "Gravar vídeo · Eudora", "Publicidade", [[true, "Fazer o pedido do buquê"], [false, "Escrever o roteiro"], [false, "Separar look e cenário"]])}
-        ${comp("#D81B60", "sex · 19:00", "Postar o reels do café", "Gravar conteúdos", [[true, "Editar o vídeo"], [false, "Escrever a legenda"], [false, "Escolher a capa"]])}
-        ${comp("#8E24AA", "seg · dia todo", "Entregar arte do cliente", "Design (Freelancer)", [[true, "Ler o briefing"], [true, "Primeira versão"], [false, "Ajustes finais"]])}
-      </div>
-      ${exemplo}`;
-  }
-
   // ------------------------------------------------------------------
   // PRODUÇÃO (prévia do quadro)
   // ------------------------------------------------------------------
@@ -293,11 +265,11 @@ TOM DE VOZ
   // ------------------------------------------------------------------
   // Entrada
   // ------------------------------------------------------------------
-  const TELAS = { tarefas: telaTarefas, producao: telaProducao, ideias: telaIdeias, roteiros: telaRoteiros, carrossel: (pag) => (window.Carrossel ? Carrossel.abrir(pag) : null), publis: (pag) => (window.Publis ? Publis.abrir(pag) : null), marca: telaMarca };
+  const TELAS = { tarefas: (pag) => (window.Tarefas ? Tarefas.abrir(pag) : null), producao: telaProducao, ideias: telaIdeias, roteiros: telaRoteiros, carrossel: (pag) => (window.Carrossel ? Carrossel.abrir(pag) : null), publis: (pag) => (window.Publis ? Publis.abrir(pag) : null), marca: telaMarca };
 
   function abrir(pag, qual) {
     A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
-    (TELAS[qual] || telaTarefas)(pag);
+    (TELAS[qual] || TELAS.tarefas)(pag);
   }
 
   window.Paginas = { abrir };

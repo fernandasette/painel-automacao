@@ -32,6 +32,11 @@
   const uid = (ev) => `${ev.agenda || ""}|${ev.id}`;
   const visiveis = (l) => l.filter((ev) => !ocultas.has(ev.agenda));
   const editavel = (ev) => { const a = agendaDe(ev.agenda); return !a || a.editavel; };
+  /** Compromisso no formato que as Tarefas usam pra ligar uma tarefa a ele. */
+  const ligadoDe = (ev) => ({
+    tipo: "evento", id: uid(ev), titulo: ev.titulo, quando: periodo(ev).ini.toISOString(), cor: corDe(ev),
+    agenda: ev.agenda, agendaNome: (agendaDe(ev.agenda) || {}).nome || "",
+  });
   // tons alegres pros gráficos e cartões
   const TONS = ["#FF649D", "#F6BF26", "#A78BFA", "#34C38F", "#FF8A5B", "#4FA3F7"];
 
@@ -110,7 +115,7 @@
 
   /** Formulário -> evento (mesma regra da função do servidor). */
   function dadosParaEvento(d) {
-    const base = { id: d.id || "d" + Date.now(), agenda: d.agenda, titulo: d.titulo, local: d.local, descricao: d.descricao };
+    const base = { id: d.id || "d" + Date.now() + Math.random().toString(36).slice(2, 6), agenda: d.agenda, titulo: d.titulo, local: d.local, descricao: d.descricao };
     if (d.diaInteiro) return { ...base, diaInteiro: true, inicio: d.data, fim: ymd(maisDias(deYmd(d.dataFim >= d.data ? d.dataFim : d.data), 1)) };
     const ini = new Date(`${d.data}T${d.inicio}:00`);
     let fim = new Date(`${d.data}T${d.fim}:00`);
@@ -137,9 +142,10 @@
       if (demo()) {
         const lista = eventosDemo().filter((e) => e.id !== dados.id);
         dados = { ...dados, agenda: dados.agenda || "pes" };
-        lista.push(dadosParaEvento(dados));
+        const evento = dadosParaEvento(dados);
+        lista.push(evento);
         guardarDemo(lista);
-        return { ok: true };
+        return { ok: true, evento };
       }
       return A.chamarFuncao("google-agenda", { acao: "salvar", evento: dados });
     },
@@ -189,6 +195,7 @@
           <div class="pl-categorias">${opcoes.map((a) => `
             <label class="pl-categoria" style="--cor:${esc(a.cor)}"><input type="radio" name="pl-agenda" value="${esc(a.id)}" ${a.id === agendaSel ? "checked" : ""}><span><i></i>${esc(a.nome)}</span></label>`).join("")}
           </div></div>` : ""}
+        ${!novo && window.Tarefas ? `<div class="tf-bloco" id="pl-tarefas"></div>` : ""}
         <p class="erro-login" id="pl-erro" role="alert"></p>
         <div class="acoes">
           ${novo ? "" : `<button type="button" class="btn fantasma perigo" data-apagar style="margin-right:auto">Apagar</button>`}
@@ -200,6 +207,7 @@
         const form = $("#pl-form", el);
         const erro = $("#pl-erro", el);
         if (novo) setTimeout(() => $("#pl-tit", el).focus(), 30);
+        if (!novo && window.Tarefas) Tarefas.blocoLigado($("#pl-tarefas", el), ligadoDe(ev));
         $("#pl-todo", el).addEventListener("change", (e) => form.classList.toggle("dia-todo", e.target.checked));
         $("#pl-data", el).addEventListener("change", (e) => { if ($("#pl-ate", el).value < e.target.value) $("#pl-ate", el).value = e.target.value; });
 
@@ -230,6 +238,7 @@
           if (!r || r.erro) { erro.textContent = "Não deu pra salvar: " + ((r && r.erro) || "erro"); return; }
           A.toast(novo ? "Compromisso criado ✓" : "Compromisso atualizado ✓");
           fechar("salvo");
+          if (novo && r.evento && window.Tarefas) setTimeout(() => Tarefas.sugerirLista(ligadoDe({ ...r.evento, agenda: r.evento.agenda || dados.agenda })), 250);
         });
 
         const bApagar = $("[data-apagar]", el);
@@ -382,6 +391,10 @@
         </section>
 
         <div class="pl-dir">
+          <section class="pl-card pl-afazer" aria-label="Pra fazer">
+            <div class="sec-tit"><span class="sobre">Tarefas</span><h2 class="tit-serif">Pra <em>fazer</em></h2></div>
+            <div id="pl-afazer"><p class="muted">Carregando...</p></div>
+          </section>
           <section class="pl-card pl-ideias" aria-label="O que gravar essa semana">
             <div class="sec-tit"><span class="sobre">Ideias</span><h2 class="tit-serif">O que <em>gravar</em></h2></div>
             <p class="pl-txt">Ideias a partir dos posts que mais deram certo e das perguntas que aparecem nos seus comentários.</p>
@@ -402,6 +415,7 @@
     carregarAgendaHoje();
     carregarAlcance();
     carregarAutomacao();
+    if (window.Tarefas) Tarefas.miniInicio($("#pl-afazer"));
     clearInterval(relogio);
     relogio = setInterval(() => {
       if (!$("#pl-prox")) { clearInterval(relogio); return; }
@@ -492,7 +506,8 @@
       ligarConexaoUmaVez(box, carregarAgendaHoje);
       return;
     }
-    const lista = ordenar(visiveis(r.eventos || []));
+    // lembretes de tarefa ("✅ ...") já aparecem no "Pra fazer", então não repetem aqui
+    const lista = ordenar(visiveis(r.eventos || []).filter((ev) => !/^✅/.test(ev.titulo || "")));
     const doDia = lista.filter((ev) => tocaODia(ev, de));
     hojeEstado.eventos = doDia.filter((ev) => !ev.diaInteiro);
     hojeEstado.diaTodo = doDia.filter((ev) => ev.diaInteiro);
@@ -870,5 +885,12 @@
     return telaHoje(pag);
   }
 
-  window.Planner = { abrir };
+  window.Planner = {
+    abrir,
+    // usado pelas Tarefas (lembretes e compromissos chegando)
+    api: () => {
+      if (!A) { A = window.App; esc = A.esc; $ = A.$; $$ = A.$$; } // Tarefas pode abrir antes do Planner
+      return { Agenda, agendas: () => AGENDAS, editavel, ligadoDe };
+    },
+  };
 })();

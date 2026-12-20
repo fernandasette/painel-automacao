@@ -37,7 +37,14 @@
   // ------------------------------------------------------------------
   // Dados
   // ------------------------------------------------------------------
-  const ler = () => { try { return JSON.parse(localStorage.getItem(CHAVE)) || null; } catch { return null; } };
+  const ler = () => {
+    try {
+      const d = JSON.parse(localStorage.getItem(CHAVE)) || null;
+      // importações antigas tinham id aleatório: troca pelo id fixo do cartão
+      if (d && d.publis) d.publis.forEach((p) => { const t = p.origem === "trello" && idTrello(p.link); if (t && p.id !== t) p.id = t; });
+      return d;
+    } catch { return null; }
+  };
   let dados = null; // { importadoEm, publis: [...] }
   const salvar = () => localStorage.setItem(CHAVE, JSON.stringify(dados));
   const nid = () => "p" + Math.random().toString(36).slice(2, 10);
@@ -99,6 +106,8 @@
     return { marca, codigos, link };
   }
 
+  const idTrello = (link) => { const m = String(link || "").match(/trello\.com\/c\/([A-Za-z0-9]+)/); return m ? "t" + m[1] : ""; };
+
   function importar(linhas) {
     const publis = linhas.map((r) => {
       const etiquetas = String(r["Etiquetas"] || "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -107,7 +116,8 @@
       const etapa = etapaDaLista(r["Lista"]);
       const { valor, moeda } = lerValor(desc, etiquetas);
       const p = {
-        id: nid(), titulo, etapa, lista: r["Lista"] || "",
+        // id fixo pelo link do cartão: importar de novo não desliga as tarefas da publi
+        id: idTrello(r["Link"]) || nid(), titulo, etapa, lista: r["Lista"] || "",
         descricao: desc, prazo: dataBR(r["Prazo"]), concluido: /^sim$/i.test(r["Concluído"] || ""),
         tipo: TIPOS.slice().reverse().find((t) => etiquetas.includes(t)) || (etiquetas.includes("Orgânico") ? "Orgânico" : ""),
         agencia: AGENCIAS.filter((a) => etiquetas.includes(a)).join(", "),
@@ -296,6 +306,7 @@
         ${(p.entregas || []).length ? `<div class="pb-entregas">${p.entregas.map((g, gi) => `
           <div class="pb-entrega-grupo"><span class="sobre">${esc(g.nome)}</span>${g.itens.map((it, ii) => `
             <label class="pb-item"><input type="checkbox" data-item="${gi}.${ii}" ${it.ok ? "checked" : ""}><span>${esc(it.t)}</span></label>`).join("")}</div>`).join("")}</div>` : ""}
+        ${!nova && window.Tarefas ? `<div class="tf-bloco" id="pb-tarefas"></div>` : ""}
         <div class="grupo"><label>Briefing / anotações</label><textarea class="campo pb-desc" data-c="descricao" rows="8">${esc(p.descricao || "")}</textarea></div>
         ${p.link ? `<a class="pl-link" href="${esc(p.link)}" target="_blank" rel="noopener">Abrir no Trello ${SETA}</a>` : ""}
       </div>
@@ -305,6 +316,7 @@
       </div>`, {
       largo: true,
       aoAbrir: (el) => {
+        if (!nova && window.Tarefas) Tarefas.blocoLigado(A.$("#pb-tarefas", el), Tarefas.dePubli(p));
         el.addEventListener("input", (e) => {
           const c = e.target.dataset.c, it = e.target.dataset.item;
           if (it) { const [g, i] = it.split(".").map(Number); copia.entregas[g].itens[i].ok = e.target.checked; return; }

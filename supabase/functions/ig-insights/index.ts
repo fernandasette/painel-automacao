@@ -2,6 +2,7 @@
 // ig-insights: MÉTRICAS pro dashboard (seguidores, novos por dia, alcance).
 // Só pra quem está logado no painel.
 //
+// Corpo { periodo: 7 | 15 | 30 }: novos seguidores e alcance por dia nesse período (padrão 15).
 // Com o corpo { modo: "portfolio" } devolve também, pro portfólio:
 //  - totais dos últimos 30 dias (alcance, visualizações, interações, contas engajadas)
 //  - público dos seguidores (gênero, idade e cidades)
@@ -18,11 +19,13 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (!(await exigeAdmin(req))) return json({ erro: "não autorizado" }, 401);
 
-  let modo = "", dias = 30;
+  let modo = "", dias = 30, periodo = 15;
   try {
     const corpo = await req.json();
     modo = String(corpo?.modo ?? "");
     dias = Number(corpo?.dias) === 7 ? 7 : 30;
+    // período da página Métricas: 7, 15 ou 30 dias (a API vai até 30)
+    if ([7, 15, 30].includes(Number(corpo?.periodo))) periodo = Number(corpo.periodo);
   } catch (_) { /* sem corpo */ }
 
   const perfil = await graph(`/${conta()}`, { params: { fields: "username,followers_count,media_count" } });
@@ -31,7 +34,7 @@ Deno.serve(async (req) => {
   if (modo === "ideias") return json({ conectado: true, username: perfil.data.username, ...(await dadosIdeias(perfil.data.username)) });
 
   const ate = Math.floor(Date.now() / 1000);
-  const desde = ate - 15 * 86400;
+  const desde = ate - periodo * 86400 + (periodo === 30 ? 60 : 0);
   const serie = async (metric: string) => {
     const r = await graph(`/${conta()}/insights`, { params: { metric, period: "day", since: String(desde), until: String(ate) } });
     if (!r.ok) return [];
@@ -45,6 +48,7 @@ Deno.serve(async (req) => {
     conta: { username: perfil.data.username, seguidores: perfil.data.followers_count ?? 0, posts: perfil.data.media_count ?? 0 },
     novos_seguidores: novos,
     alcance,
+    periodo,
   };
   if (modo === "portfolio") resposta.portfolio = await dadosPortfolio();
   return json(resposta);

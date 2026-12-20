@@ -1430,3 +1430,12 @@ a.pl-col:hover { filter: brightness(.97); }
   .tt-info > b { white-space: normal; }
 }
 .pl-kpi > .pl-pilula { align-self: flex-start; }
+
+/* ---------- Período (7/15/30 dias) nas métricas ---------- */
+.mt-topo { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-bottom:12px; flex-wrap:wrap; }
+.segmentos.carregando { opacity:.55; pointer-events:none; }
+.pl-kpis.tt-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tt-topo { justify-content: space-between; }
+.tt-topo .tt-quando { margin: 0; }
+@media (max-width: 1000px) { .pl-kpis.tt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .pl-kpis.tt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tt-kpis .pl-kpi-num { font-size: 30px; } }

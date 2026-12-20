@@ -376,29 +376,62 @@
       </div>`;
 
     if (!sb) { box.innerHTML = vazio("Quando o Supabase e o Instagram estiverem ligados (veja o LEIA-ME), aqui aparecem seguidores, novos seguidores por dia, alcance e leads."); return; }
+    let periodo = Number(localStorage.getItem("metricas_periodo")) || 15;
+    if (![7, 15, 30].includes(periodo)) periodo = 15;
+    const memo = {}; // período → resposta, pra trocar de botão sem esperar de novo
     box.innerHTML = `<p class="muted">Carregando métricas...</p>`;
+    const leads = await contar("ig_leads");
 
-    const [dados, leads] = await Promise.all([chamarFuncao("ig-insights"), contar("ig_leads")]);
-    if (!dados || dados.erro || !dados.conectado) {
+    const desenhar = async () => {
+      if (!memo[periodo]) {
+        const segs = box.querySelector(".mt-periodo");
+        if (segs) segs.classList.add("carregando");
+        const pedido = periodo;
+        const r = await chamarFuncao("ig-insights", { periodo: pedido });
+        memo[pedido] = r;
+        if (pedido !== periodo) return; // trocou de botão enquanto carregava
+      }
+      const dados = memo[periodo];
+      if (!dados || dados.erro || !dados.conectado) { delete memo[periodo]; falhou(dados); return; }
+      montar(dados);
+    };
+    const falhou = (dados) => {
       box.innerHTML = vazio(esc(dados?.erro && dados.erro !== "sem_supabase" ? "Ainda não deu pra ler o Instagram: " + dados.erro : "Configure o token e o id da conta nas Edge Functions (veja o LEIA-ME)."));
-      return;
-    }
-    const novos = dados.novos_seguidores || [];
-    const alcance = dados.alcance || [];
-    const soma = (s) => s.reduce((t, x) => t + (x.valor || 0), 0);
+    };
+    const montar = (dados) => {
+      const novos = dados.novos_seguidores || [];
+      const alcance = dados.alcance || [];
+      const soma = (s) => s.reduce((t, x) => t + (x.valor || 0), 0);
+      const n = dados.periodo || periodo;
 
-    box.innerHTML = `
-      <div class="grade c4">
-        <div class="cartao"><div class="rotulo">Seguidores</div><div class="numero">${fmt(dados.conta?.seguidores)}</div><div class="pequeno">@${esc(dados.conta?.username || "")}</div></div>
-        <div class="cartao"><div class="rotulo">Novos seguidores</div><div class="numero">${fmt(soma(novos))}</div><div class="pequeno">últimos 15 dias</div></div>
-        <div class="cartao"><div class="rotulo">Alcance</div><div class="numero">${fmt(soma(alcance))}</div><div class="pequeno">soma dos últimos 15 dias</div></div>
-        <div class="cartao"><div class="rotulo">Leads captados</div><div class="numero">${fmt(leads)}</div><div class="pequeno">no total</div></div>
-      </div>
-      <div class="grade c2" style="margin-top:14px">
-        <div class="cartao"><h3>Novos seguidores por dia</h3><p class="pequeno">Passe o mouse nas barras pra ver o número do dia.</p>${graficoBarras(novos, "novos seguidores")}</div>
-        <div class="cartao"><h3>Alcance por dia</h3><p class="pequeno">Contas únicas alcançadas em cada dia.</p>${graficoBarras(alcance, "contas alcançadas")}</div>
-      </div>`;
-    ativarGraficos(box);
+      box.innerHTML = `
+        <div class="mt-topo">
+          <span class="pequeno">Período</span>
+          <div class="segmentos mt-periodo" role="group" aria-label="Período">
+            ${[7, 15, 30].map((d) => `<button type="button" data-dias="${d}" class="${d === periodo ? "ativo" : ""}" aria-pressed="${d === periodo}">${d} dias</button>`).join("")}
+          </div>
+        </div>
+        <div class="grade c4">
+          <div class="cartao"><div class="rotulo">Seguidores</div><div class="numero">${fmt(dados.conta?.seguidores)}</div><div class="pequeno">@${esc(dados.conta?.username || "")}</div></div>
+          <div class="cartao"><div class="rotulo">Novos seguidores</div><div class="numero">${fmt(soma(novos))}</div><div class="pequeno">últimos ${n} dias</div></div>
+          <div class="cartao"><div class="rotulo">Alcance</div><div class="numero">${fmt(soma(alcance))}</div><div class="pequeno">soma dos últimos ${n} dias</div></div>
+          <div class="cartao"><div class="rotulo">Leads captados</div><div class="numero">${fmt(leads)}</div><div class="pequeno">no total</div></div>
+        </div>
+        <div class="grade c2" style="margin-top:14px">
+          <div class="cartao"><h3>Novos seguidores por dia</h3><p class="pequeno">Passe o mouse nas barras pra ver o número do dia.</p>${graficoBarras(novos, "novos seguidores")}</div>
+          <div class="cartao"><h3>Alcance por dia</h3><p class="pequeno">Contas únicas alcançadas em cada dia.</p>${graficoBarras(alcance, "contas alcançadas")}</div>
+        </div>`;
+      ativarGraficos(box);
+      box.querySelectorAll(".mt-periodo button").forEach((bt) => bt.addEventListener("click", () => {
+        const d = Number(bt.dataset.dias);
+        if (d === periodo) return;
+        periodo = d;
+        localStorage.setItem("metricas_periodo", String(d));
+        box.querySelectorAll(".mt-periodo button").forEach((x) => { x.classList.toggle("ativo", x === bt); x.setAttribute("aria-pressed", String(x === bt)); });
+        desenhar();
+      }));
+    };
+    await desenhar();
   }
 
   /** Gráfico de barras simples em SVG, com dica (hover) por barra e tabela acessível. */

@@ -1,6 +1,6 @@
 // =====================================================================
-// planner.js: aba Planner do painel.
-//   #/planner             -> Hoje (dia de hoje + próximo compromisso,
+// planner.js: Início e Calendário do painel.
+//   #/inicio              -> Início (dia de hoje + próximo compromisso,
 //                            alcance 7/30 dias, metas, prévias)
 //   #/planner/calendario  -> Calendário ligado à Google Agenda
 //                            (ver, criar, editar e apagar)
@@ -323,40 +323,57 @@
     return h < 5 ? "Boa noite" : h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
   }
 
+  const nomeDela = () => localStorage.getItem("painel_nome") || "Fernanda";
+  const SETA = "→";
+
   function telaHoje(pag) {
     const hoje = new Date();
+    const tile = (cor, href, nome, txt) => `<a class="pl-tile" style="--bg:var(--${cor})" href="${href}"><b>${nome}</b><span>${txt}</span><em>Abrir ${SETA}</em></a>`;
     pag.innerHTML = `
       ${A.avisoLocalHtml()}
-      <div class="cabecalho"><div><h1>${saudacao()} ✨</h1><p class="sub">Seu dia, seus números e o que vem por aí.</p></div></div>
+      ${A.cabecalho({ sobre: diaLongo(hoje), titulo: `${saudacao()}, <em>${esc(nomeDela())}</em>`, acoes: `<button class="btn primario" data-novo>+ Compromisso</button>` })}
+      <div class="pl-kpis">
+        <section class="pl-card pl-kpi" aria-label="Alcance dos últimos 7 dias">
+          <span class="sobre">Alcance · 7 dias</span>
+          <div id="kpi-alcance"><span class="pl-kpi-num">…</span></div>
+        </section>
+        <section class="pl-card pl-kpi" aria-label="Posts da semana">
+          <div class="pl-kpi-topo"><span class="sobre">Posts da semana</span><button class="link-btn pequeno" data-meta>mudar meta</button></div>
+          <div id="pl-metas"><span class="pl-kpi-num">…</span></div>
+        </section>
+        <section class="pl-card pl-kpi" aria-label="Automação nos últimos 7 dias">
+          <span class="sobre">Automação · 7 dias</span>
+          <div id="kpi-auto"><span class="pl-kpi-num">…</span></div>
+        </section>
+      </div>
+
       <div class="pl-grade">
-        <div class="pl-esq">
         <section class="pl-card pl-hoje" aria-label="Hoje">
-          <div class="pl-data">
-            <span class="pl-data-semana">${SEMANA[hoje.getDay()]}</span>
-            <span class="pl-data-num">${hoje.getDate()}</span>
-            <span class="pl-data-mes">de ${MESES[hoje.getMonth()]}</span>
-          </div>
-          <div class="pl-prox" id="pl-prox"><p class="muted">Carregando sua agenda...</p></div>
-          <div class="pl-linha" id="pl-linha"></div>
-        </section>
-
-        <section class="pl-card pl-metas" aria-label="Metas da semana">
-          <div class="pl-card-topo"><h3>Metas da semana</h3><button class="btn fantasma pequeno" data-meta>Mudar meta</button></div>
-          <div id="pl-metas"><p class="muted">Carregando...</p></div>
-        </section>
-
-        <section class="pl-card pl-ideias" aria-label="O que gravar essa semana">
-          <div class="pl-card-topo"><h3>O que gravar essa semana</h3><span class="pl-selo">Em breve</span></div>
-          <div class="pl-ideias-vazio">
-            <span class="pl-emoji" aria-hidden="true">💡</span>
-            <p>Ideias geradas a partir dos posts que mais deram certo e das perguntas que aparecem nos seus comentários.</p>
+          <div class="sec-tit"><span class="sobre">Agenda</span><h2 class="tit-serif">Seu <em>dia</em></h2></div>
+          <div class="pl-hoje-corpo">
+            <div class="pl-data">
+              <span class="pl-data-semana">${SEMANA[hoje.getDay()].replace("-feira", "")}</span>
+              <span class="pl-data-num">${hoje.getDate()}</span>
+              <span class="pl-data-mes">${MESES[hoje.getMonth()]}</span>
+            </div>
+            <div class="pl-prox" id="pl-prox"><p class="muted">Carregando sua agenda...</p></div>
+            <div class="pl-linha" id="pl-linha"></div>
           </div>
         </section>
 
-        </div>
+        <section class="pl-card pl-atalhos" aria-label="Atalhos">
+          <div class="sec-tit"><span class="sobre">Atalhos</span><h2 class="tit-serif">Ir <em>direto</em></h2></div>
+          <div class="pl-tiles">
+            ${tile("pessego", "#/planner/calendario", "Calendário", "Sua agenda do mês")}
+            ${tile("manteiga", "#/producao", "Produção", "Quadro de conteúdos")}
+            ${tile("salvia", "#/carrossel", "Carrossel Studio", "Monte um carrossel")}
+            ${tile("rosinha", "#/roteiros", "Roteiros", "Escreva o próximo vídeo")}
+          </div>
+        </section>
+
         <section class="pl-card pl-alcance" aria-label="Alcance">
           <div class="pl-card-topo">
-            <h3>Alcance das últimas publicações</h3>
+            <div class="sec-tit"><span class="sobre">Instagram</span><h2 class="tit-serif">Alcance dos <em>posts</em></h2></div>
             <div class="segmentos" role="group" aria-label="Período">
               ${[7, 30].map((d) => `<button type="button" data-dias="${d}" class="${d === diasAlcance() ? "ativo" : ""}">${d} dias</button>`).join("")}
             </div>
@@ -364,24 +381,70 @@
           <div id="pl-alcance"><p class="muted">Carregando...</p></div>
         </section>
 
-        <section class="pl-card pl-producao" aria-label="Produção">
-          <div class="pl-card-topo"><h3>Produção</h3><span class="pl-selo">Em breve</span></div>
-          <div class="pl-kanban-mini">
-            ${[["Ideia", "#EDE7FF", "#7C5CE0"], ["Roteiro", "#FFF6C9", "#A77D00"], ["Gravar", "#FFE4EE", "#D93A77"], ["Editar", "#FFE9DC", "#D2622B"], ["Publicado", "#DDF6EA", "#1F8A5B"]]
-              .map(([n, bg, tx]) => `<div class="pl-col" style="--bg:${bg};--tx:${tx}"><b>${n}</b><span>0</span><i></i><i></i></div>`).join("")}
-          </div>
-          <p class="pequeno" style="margin:10px 0 0">Seus conteúdos e publis num quadro estilo Trello, com prazos que aparecem aqui no Hoje.</p>
-        </section>
+        <div class="pl-dir">
+          <section class="pl-card pl-ideias" aria-label="O que gravar essa semana">
+            <div class="sec-tit"><span class="sobre">Ideias</span><h2 class="tit-serif">O que <em>gravar</em></h2></div>
+            <p class="pl-txt">Ideias a partir dos posts que mais deram certo e das perguntas que aparecem nos seus comentários.</p>
+            <a class="pl-link" href="#/ideias">Ver ideias ${SETA}</a>
+          </section>
+          <section class="pl-card pl-producao" aria-label="Produção">
+            <div class="sec-tit"><span class="sobre">Produção</span><h2 class="tit-serif">Quadro de <em>conteúdo</em></h2></div>
+            <div class="pl-kanban-mini">
+              ${[["Ideia", "lavanda"], ["Roteiro", "manteiga"], ["Gravar", "rosinha"], ["Editar", "pessego"], ["Postado", "salvia"]]
+                .map(([n, c]) => `<div class="pl-col" style="--bg:var(--${c})"><b>${n}</b><span>0</span></div>`).join("")}
+            </div>
+            <a class="pl-link" href="#/producao">Abrir quadro ${SETA}</a>
+          </section>
+        </div>
       </div>`;
 
     pag.onclick = aoClicarHoje;
     carregarAgendaHoje();
     carregarAlcance();
+    carregarAutomacao();
     clearInterval(relogio);
     relogio = setInterval(() => {
       if (!$("#pl-prox")) { clearInterval(relogio); return; }
       if (!hojeEstado.manual) desenharProx();
     }, 60_000);
+  }
+
+  /** Barrinhas do cartão de número (a última fica em rosa forte). */
+  function miniBarras(valores) {
+    if (!valores.length) return "";
+    const max = Math.max(1, ...valores);
+    return `<div class="pl-mini-barras" aria-hidden="true">${valores.map((v, k) => `<i class="${k === valores.length - 1 ? "ult" : ""}" style="height:${Math.max(10, Math.round((v / max) * 100))}%"></i>`).join("")}</div>`;
+  }
+
+  function desenharKpiAlcance(serie) {
+    const box = $("#kpi-alcance");
+    if (!box) return;
+    if (!serie || !serie.length) { box.innerHTML = `<span class="pl-kpi-num">—</span><p class="pequeno">Conecte o Instagram pra ver.</p>`; return; }
+    const ult = serie.slice(-7), ant = serie.slice(-14, -7);
+    const soma = (l) => l.reduce((t, x) => t + (x.valor || 0), 0);
+    const agora = soma(ult), antes = soma(ant);
+    const pct = ant.length === 7 && antes > 0 ? Math.round(((agora - antes) / antes) * 100) : null;
+    box.innerHTML = `
+      <span class="pl-kpi-num">${numCurto(agora)}</span>
+      ${pct === null ? `<span class="pl-pilula">contas alcançadas</span>` : `<span class="pl-pilula ${pct < 0 ? "baixa" : ""}">${pct >= 0 ? "+" : ""}${pct}% vs semana anterior</span>`}
+      ${miniBarras(ult.map((x) => x.valor || 0))}`;
+  }
+
+  async function carregarAutomacao() {
+    const box = $("#kpi-auto");
+    if (!box) return;
+    const desde = A.seteDiasAtras();
+    const [dms, leads, ativas] = await Promise.all([
+      A.contar("ig_deliveries", (q) => q.eq("status", "ok").in("canal", ["private_reply", "dm"]).in("tipo", ["flow", "link", "recado"]).gte("ts", desde)),
+      A.contar("ig_leads"),
+      A.contar("ig_automations", (q) => q.eq("active", true)),
+    ]);
+    if (!box.isConnected) return;
+    box.innerHTML = `
+      <span class="pl-kpi-num">${A.fmt(dms)}</span>
+      <span class="pl-pilula">DMs enviadas</span>
+      <p class="pl-kpi-rodape">${A.fmt(leads)} lead${leads === 1 ? "" : "s"} no total · ${A.fmt(ativas)} automaç${ativas === 1 ? "ão ligada" : "ões ligadas"}</p>
+      <a class="pl-link" href="#/instagram/automacoes">Ver automações ${SETA}</a>`;
   }
 
   async function aoClicarHoje(e) {
@@ -466,7 +529,7 @@
     const acoes = `
       <div class="pl-prox-acoes">
         <button class="btn primario pequeno" data-novo>+ Compromisso</button>
-        <a class="btn pequeno" href="#/planner/calendario">Ver agenda</a>
+        <a class="btn pequeno" href="#/planner/calendario">Ver calendário</a>
       </div>`;
 
     if (!l.length) {
@@ -552,6 +615,7 @@
     if (!d || d.erro || !d.conectado) {
       box.innerHTML = `<div class="pl-vazio-mini"><span class="pl-emoji">📊</span><p>${esc(d && d.erro && d.erro !== "sem_supabase" ? "Ainda não deu pra ler o Instagram: " + d.erro : "Conecte o Instagram (veja o LEIA-ME) pra ver o alcance aqui.")}</p></div>`;
       desenharMetas(null);
+      desenharKpiAlcance(null);
       return;
     }
     // a função antiga (antes de publicar a nova) devolve só "alcance" de 15 dias
@@ -584,6 +648,7 @@
         </div>` : ""}`;
     A.ativarGraficos(box);
     desenharMetas(d.posts || null);
+    desenharKpiAlcance(serie);
   }
 
   // ---------- Metas ----------
@@ -592,26 +657,16 @@
   function desenharMetas(posts) {
     const box = $("#pl-metas");
     if (!box) return;
-    if (!posts) { box.innerHTML = `<p class="pequeno">As metas aparecem quando o Instagram estiver conectado.</p>`; return; }
+    if (!posts) { box.innerHTML = `<span class="pl-kpi-num">—</span><p class="pequeno">Aparece quando o Instagram estiver conectado.</p>`; return; }
     const meta = metaIG();
     const feitos = posts.filter((p) => new Date(p.data) >= inicioSemana()).length;
     const pct = Math.min(1, feitos / meta);
-    const R = 34, C = 2 * Math.PI * R;
     const falta = Math.max(0, meta - feitos);
     box.innerHTML = `
-      <div class="pl-meta">
-        <svg class="pl-anel" viewBox="0 0 84 84" role="img" aria-label="${feitos} de ${meta} posts">
-          <circle cx="42" cy="42" r="${R}" class="pl-anel-fundo"/>
-          <circle cx="42" cy="42" r="${R}" class="pl-anel-cheio" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>
-          <text x="42" y="47" text-anchor="middle">${feitos}/${meta}</text>
-        </svg>
-        <div class="pl-meta-txt">
-          <b>Posts no Instagram</b>
-          <span>${falta ? `Faltam ${falta} pra bater a meta da semana.` : "Meta da semana batida! 🎉"}</span>
-          <span class="pequeno">Contando desde segunda.</span>
-        </div>
-      </div>
-      <p class="pequeno pl-meta-obs">TikTok e YouTube entram junto com o quadro de Produção.</p>`;
+      <span class="pl-kpi-num">${feitos}<small> de ${meta}</small></span>
+      <span class="pl-pilula ${falta ? "" : "ok"}">${falta ? `faltam ${falta}` : "meta batida! 🎉"}</span>
+      <div class="pl-progresso" role="img" aria-label="${feitos} de ${meta} posts"><i style="width:${Math.round(pct * 100)}%"></i></div>
+      <p class="pl-kpi-rodape">Posts no Instagram desde segunda.</p>`;
   }
 
   async function mudarMeta() {
@@ -644,10 +699,7 @@
     cal.eventos = [];
     pag.innerHTML = `
       ${A.avisoLocalHtml()}
-      <div class="cabecalho">
-        <div><h1>Calendário</h1><p class="sub">Sua Google Agenda: o que você muda aqui muda no app do celular também.</p></div>
-        <button class="btn primario" data-novo>+ Novo compromisso</button>
-      </div>
+      ${A.cabecalho({ sobre: "Planejar", titulo: "Sua <em>agenda</em>", sub: "O que você muda aqui muda no app do celular também.", acoes: `<button class="btn primario" data-novo>+ Novo compromisso</button>` })}
       <div id="pl-conexao"></div>
       <div class="pl-legenda" id="pl-legenda"></div>
       <div class="pl-cal-layout">

@@ -49,7 +49,7 @@
     const prontos = fila.filter((x) => x.estado === "ok").length;
     const temFila = fila.length > 0;
     pag.innerHTML = `
-      <div class="cabecalho"><div><h1>Enviar vídeos</h1><p class="sub">Escolha um ou vários vídeos da galeria. O aparelho deixa cada um leve (720p) antes de enviar.</p></div></div>
+      <div class="cabecalho"><div><span class="sobre">Portfólio</span><h1>Enviar <em>vídeos</em></h1><p class="sub">Escolha um ou vários vídeos da galeria. O aparelho deixa cada um leve (720p) antes de enviar.</p></div></div>
       <div class="ev">
         <label class="ev-escolher ${temFila ? "compacto" : ""}" ${enviando ? "hidden" : ""}>
           <span class="ev-escolher-ico">🎬</span>
@@ -310,7 +310,7 @@
     selecionando = !!catInicial && pareceCheia(filtroCat);
     selecionados = new Set();
     pag.innerHTML = `
-      <div class="cabecalho"><div><h1>Meus vídeos</h1><p class="sub">Tudo que está no portfólio. Toque em “Selecionar” pra excluir, esconder ou mudar vários de categoria.</p></div></div>
+      <div class="cabecalho"><div><span class="sobre">Portfólio</span><h1>Meus <em>vídeos</em></h1><p class="sub">Tudo que está no portfólio. Toque em “Selecionar” pra excluir, esconder ou mudar vários de categoria.</p></div></div>
       <div id="mv"></div>`;
     desenharMeus(pag);
     arquivos = await listarArquivos();

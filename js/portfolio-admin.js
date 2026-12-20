@@ -628,7 +628,7 @@
     }
     if (sub === "vitrine") {
       pag.classList.add("larga");
-      pag.innerHTML = `<div class="cabecalho"><div><h1>Vitrine de vídeos</h1><p class="sub">Os vídeos da pasta do Drive, pra escolher quais entram no portfólio.</p></div></div><div id="pf-vitrine"></div>`;
+      pag.innerHTML = `<div class="cabecalho"><div><span class="sobre">Portfólio</span><h1>Vitrine de <em>vídeos</em></h1><p class="sub">Os vídeos da pasta do Drive, pra escolher quais entram no portfólio.</p></div></div><div id="pf-vitrine"></div>`;
       raiz = null; iframe = null;
       return window.Vitrine.abrir(pag.querySelector("#pf-vitrine"));
     }
@@ -674,7 +674,7 @@
       ${A().MODO_LOCAL ? `<div class="faixa-local">Modo de teste local: o portfólio fica salvo só neste navegador. Fotos funcionam; vídeos precisam do Supabase (ou use links do Reels/TikTok).</div>` : ""}
       ${!tabelaOk ? `<div class="aviso amarelo"><span class="ico">!</span><div>A tabela do portfólio ainda não existe no Supabase. Abra o <b>SQL Editor</b> e rode o arquivo <b>sql/05_portfolio.sql</b> (uma vez só). Até lá dá pra editar, mas não dá pra salvar.</div></div>` : ""}
       <div class="cabecalho pf-cabecalho">
-        <div><h1>Portfólio</h1><p class="sub">Edite aqui e mande o link pras marcas.</p></div>
+        <div><span class="sobre">Marca</span><h1>Seu <em>portfólio</em></h1><p class="sub">Edite aqui e mande o link pras marcas.</p></div>
         <div class="pf-topo-acoes">
           <label class="interruptor pf-publicar" title="Quando ligado, qualquer pessoa com o link vê o portfólio">
             <input type="checkbox" id="pf-publicado" ${publicado ? "checked" : ""}><span class="trilho"></span>

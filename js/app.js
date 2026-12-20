@@ -133,7 +133,7 @@
     raiz.innerHTML = `
       <div class="tela-login">
         <form class="caixa-login" id="form-login" novalidate>
-          <div class="marca"><div class="logo">F</div><b>Painel de Automação</b></div>
+          <div class="nome-marca login"><span>fernanda</span><span>sette</span></div>
           <h1>Entrar</h1>
           <p class="sub" style="margin-bottom:20px">Acesse seu painel.</p>
           <div class="grupo"><label for="email">E-mail</label>
@@ -193,25 +193,34 @@
   // ------------------------------------------------------------------
   // SHELL (menu + conteúdo)
   // ------------------------------------------------------------------
+  // Menu lateral: seções e páginas. "pag" é a chave que o rotear() acende.
+  const MENU = [
+    [null, [["inicio", "#/inicio", "Início"]]],
+    ["Planejar", [["calendario", "#/planner/calendario", "Calendário"], ["tarefas", "#/tarefas", "Tarefas"], ["producao", "#/producao", "Produção"], ["ideias", "#/ideias", "Ideias"]]],
+    ["Criar", [["roteiros", "#/roteiros", "Roteiros"], ["carrossel", "#/carrossel", "Carrossel Studio"]]],
+    ["Medir", [["metricas", "#/instagram/metricas", "Métricas"], ["publis", "#/publis", "Publis"]]],
+    ["Marca", [["marca", "#/marca", "Marca"], ["portfolio", "#/portfolio", "Portfólio"]]],
+    ["Automação", [["automacoes", "#/instagram/automacoes", "Automações"], ["listas", "#/listas", "Listas"]]],
+  ];
+  // sub-abas que aparecem em pílulas no topo da página
+  const SUBABAS = {
+    portfolio: [["", "#/portfolio", "Editar"], ["enviar", "#/portfolio/enviar", "Enviar vídeo"], ["videos", "#/portfolio/videos", "Meus vídeos"], ["vitrine", "#/portfolio/vitrine", "Vitrine (Drive)"]],
+  };
+  const PAGINAS_NOVAS = ["tarefas", "producao", "ideias", "roteiros", "carrossel", "publis", "marca"];
+  const NOME_MARCA = `<span>fernanda</span><span>sette</span>`;
+
   function abrirApp() {
     raiz.innerHTML = `
-      <div class="app">
-        <aside class="menu">
-          <div class="marca"><div class="logo">F</div><b>Painel</b></div>
+      <div class="app" id="app">
+        <header class="topo-cel">
+          <button class="btn-menu" id="btn-menu" aria-label="Abrir menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+          <a class="nome-marca" href="#/inicio">${NOME_MARCA}</a>
+        </header>
+        <div class="menu-fundo" id="menu-fundo"></div>
+        <aside class="menu" id="menu">
+          <a class="nome-marca" href="#/inicio" aria-label="Início">${NOME_MARCA}</a>
           <nav>
-            <a class="item-menu" href="#/inicio" data-rota="inicio">${ICONES.inicio}Início</a>
-            <a class="item-menu" href="#/planner" data-rota="planner">${ICONES.planner}Planner</a>
-            <a class="item-menu sub" href="#/planner" data-sub-de="planner" data-sub="" hidden>Hoje</a>
-            <a class="item-menu sub" href="#/planner/calendario" data-sub-de="planner" data-sub="calendario" hidden>Calendário</a>
-            <a class="item-menu" href="#/instagram/automacoes" data-rota="instagram">${ICONES.automacao}Automação</a>
-            <a class="item-menu sub" href="#/instagram/automacoes" data-sub-de="instagram" data-sub="automacoes" hidden>Automações</a>
-            <a class="item-menu sub" href="#/instagram/metricas" data-sub-de="instagram" data-sub="metricas" hidden>Métricas</a>
-            <a class="item-menu sub" href="#/listas" data-sub-de="instagram" data-sub="listas" hidden>Listas</a>
-            <a class="item-menu" href="#/portfolio" data-rota="portfolio">${ICONES.portfolio}Portfólio</a>
-            <a class="item-menu sub so-celular" href="#/portfolio" data-sub-de="portfolio" data-sub="" hidden>Editar</a>
-            <a class="item-menu sub" href="#/portfolio/enviar" data-sub-de="portfolio" data-sub="enviar" hidden>Enviar vídeo</a>
-            <a class="item-menu sub" href="#/portfolio/videos" data-sub-de="portfolio" data-sub="videos" hidden>Meus vídeos</a>
-            <a class="item-menu sub" href="#/portfolio/vitrine" data-sub-de="portfolio" data-sub="vitrine" hidden>Vitrine (Drive)</a>
+            ${MENU.map(([sec, itens]) => `${sec ? `<div class="menu-sec">${sec}</div>` : ""}${itens.map(([k, href, nome]) => `<a class="item-menu" href="${href}" data-pag="${k}">${nome}</a>`).join("")}`).join("")}
           </nav>
           <div class="rodape">
             <div class="quem" title="${esc(usuarioEmail)}">${esc(usuarioEmail)}</div>
@@ -221,43 +230,51 @@
         <main class="conteudo"><nav class="subnav" id="subnav" hidden></nav><div class="pagina" id="pagina"></div></main>
       </div>`;
     $("#btn-sair").addEventListener("click", sair);
+    const app = $("#app");
+    const menuAberto = (sim) => { app.classList.toggle("menu-aberto", sim); $("#btn-menu").setAttribute("aria-expanded", String(sim)); };
+    $("#btn-menu").addEventListener("click", () => menuAberto(!app.classList.contains("menu-aberto")));
+    $("#menu-fundo").addEventListener("click", () => menuAberto(false));
+    $("#menu").addEventListener("click", (e) => { if (e.target.closest("a")) menuAberto(false); });
     if (!location.hash || location.hash === "#") location.hash = "#/inicio";
     else rotear();
   }
 
   function rotear() {
     if (!$("#pagina")) return;
-    // o Calendário mora dentro do Planner agora
+    // endereços antigos
     if (/^#\/calendario\b/.test(location.hash)) { location.replace("#/planner/calendario"); return; }
+    if (/^#\/planner\/?$/.test(location.hash)) { location.replace("#/inicio"); return; }
     const partes = location.hash.replace(/^#\/?/, "").split("/");
     const rota = partes[0] || "inicio";
-    // Listas mora dentro de Automação (rota "instagram")
-    const grupo = rota === "listas" ? "instagram" : rota;
-    const sub = rota === "listas" ? "listas" : (partes[1] || (grupo === "instagram" ? "automacoes" : ""));
-    const subs = $$(".item-menu[data-sub-de]").filter((a) => a.dataset.subDe === grupo);
-    const temSub = subs.some((a) => a.dataset.sub === sub && !a.classList.contains("so-celular"));
-    $$(".item-menu[data-rota]").forEach((a) => {
-      a.classList.toggle("grupo-ativo", a.dataset.rota === grupo);
-      a.classList.toggle("ativo", a.dataset.rota === grupo && !temSub);
-    });
-    // sub-itens só aparecem com a aba-mãe aberta
-    $$(".item-menu[data-sub-de]").forEach((a) => {
-      a.hidden = a.dataset.subDe !== grupo || a.classList.contains("so-celular");
-      a.classList.toggle("ativo", a.dataset.subDe === grupo && a.dataset.sub === sub);
-    });
-    // no celular: as sub-abas viram chips no topo
+    const pag =
+      rota === "planner" ? "calendario" :
+      rota === "instagram" ? (partes[1] === "metricas" ? "metricas" : "automacoes") :
+      rota;
+    $$(".item-menu[data-pag]").forEach((a) => a.classList.toggle("ativo", a.dataset.pag === pag));
+    // sub-abas em pílulas (só no Portfólio, por enquanto)
     const nav = $("#subnav");
+    const subs = SUBABAS[pag] || [];
+    const sub = partes[1] || "";
     nav.hidden = !subs.length;
-    nav.innerHTML = subs.map((a) => `<a href="${a.getAttribute("href")}" class="${a.dataset.sub === sub ? "ativo" : ""}">${esc(a.textContent)}</a>`).join("");
+    nav.innerHTML = subs.map(([k, href, nome]) => `<a href="${href}" class="${k === sub ? "ativo" : ""}">${esc(nome)}</a>`).join("");
     const atual = nav.querySelector(".ativo");
     if (atual) nav.scrollLeft = Math.max(0, atual.offsetLeft - 16);
     $("#pagina").classList.remove("larga");
     $("#pagina").onclick = null; // cada aba liga os próprios cliques
-    if (rota === "planner") return window.Planner ? Planner.abrir($("#pagina"), partes[1] || "") : null;
+    $("#pagina").oninput = null;
+    window.scrollTo(0, 0);
+    if (rota === "inicio") return window.Planner ? Planner.abrir($("#pagina"), "") : null;
+    if (rota === "planner") return window.Planner ? Planner.abrir($("#pagina"), "calendario") : null;
     if (rota === "portfolio") return window.PortfolioAdmin ? PortfolioAdmin.abrir($("#pagina"), partes[1] || "", partes[2] || "") : null;
     if (rota === "listas") return window.ListasAdmin ? ListasAdmin.abrir($("#pagina"), partes[1] || "") : null;
-    if (rota === "instagram") return telaInstagram(partes[1] === "metricas" ? "metricas" : "automacoes");
-    return telaInicio();
+    if (rota === "instagram") return telaInstagram(pag);
+    if (PAGINAS_NOVAS.includes(rota)) return window.Paginas ? Paginas.abrir($("#pagina"), rota) : null;
+    location.replace("#/inicio");
+  }
+
+  /** Cabeçalho padrão: rótulo pequeno + título em serifa (use <em> na palavra em rosa). */
+  function cabecalho({ sobre = "", titulo = "", sub = "", acoes = "" }) {
+    return `<div class="cabecalho"><div>${sobre ? `<span class="sobre">${esc(sobre)}</span>` : ""}<h1>${titulo}</h1>${sub ? `<p class="sub">${sub}</p>` : ""}</div>${acoes ? `<div class="cabecalho-acoes">${acoes}</div>` : ""}</div>`;
   }
 
   let voltandoHash = false;
@@ -288,47 +305,14 @@
   });
 
   // ------------------------------------------------------------------
-  // INÍCIO
-  // ------------------------------------------------------------------
-  async function telaInicio() {
-    const pag = $("#pagina");
-    pag.innerHTML = `
-      ${avisoLocalHtml()}
-      <div class="cabecalho"><div><h1>Bem-vindo ao seu painel</h1><p class="sub">Uma visão rápida de como estão suas automações.</p></div></div>
-      <div class="grade c3">
-        <div class="cartao"><div class="rotulo">Leads captados</div><div class="numero" id="n-leads">0</div><div class="pequeno">no total</div></div>
-        <div class="cartao"><div class="rotulo">Automações ativas</div><div class="numero" id="n-ativas">0</div><div class="pequeno">ligadas agora</div></div>
-        <div class="cartao"><div class="rotulo">DMs enviadas</div><div class="numero" id="n-dms">0</div><div class="pequeno">nos últimos 7 dias</div></div>
-      </div>
-      <div class="atalhos">
-        <a class="btn primario" href="#/instagram/automacoes">${ICONES.chat}<span>Minhas automações</span></a>
-        <a class="btn" href="#/instagram/metricas">${ICONES.grafico}<span>Métricas</span></a>
-        <a class="btn" href="#/planner">${ICONES.planner}<span>Planner</span></a>
-        <a class="btn" href="#/portfolio">${ICONES.portfolio}<span>Meu portfólio</span></a>
-      </div>`;
-    $$(".atalhos svg").forEach((s) => { s.style.width = "16px"; s.style.height = "16px"; });
-
-    const [leads, ativas, dms] = await Promise.all([
-      contar("ig_leads"),
-      contar("ig_automations", (q) => q.eq("active", true)),
-      contar("ig_deliveries", (q) => q.eq("status", "ok").in("canal", ["private_reply", "dm"]).in("tipo", ["flow", "link", "recado"]).gte("ts", seteDiasAtras())),
-    ]);
-    if (!$("#n-leads")) return;
-    $("#n-leads").textContent = fmt(leads);
-    $("#n-ativas").textContent = fmt(ativas);
-    $("#n-dms").textContent = fmt(dms);
-  }
-
-  // ------------------------------------------------------------------
   // INSTAGRAM (abas Métricas e Automações)
   // ------------------------------------------------------------------
   function telaInstagram(aba) {
     $("#pagina").innerHTML = `
       ${avisoLocalHtml()}
-      <div class="cabecalho">
-        <div><h1>${aba === "metricas" ? "Métricas" : "Automações"}</h1><p class="sub">${aba === "metricas" ? "Como está a sua conta do Instagram." : "Respostas automáticas no direct do Instagram."}</p></div>
-        ${aba === "automacoes" ? `<button class="btn primario" id="btn-nova">+ Nova automação</button>` : ""}
-      </div>
+      ${aba === "metricas"
+        ? cabecalho({ sobre: "Medir", titulo: "Suas <em>métricas</em>", sub: "Como está a sua conta do Instagram." })
+        : cabecalho({ sobre: "Automação", titulo: "Respostas <em>automáticas</em>", sub: "Mensagens que chegam sozinhas no direct do Instagram.", acoes: `<button class="btn primario" id="btn-nova">+ Nova automação</button>` })}
       <div id="avisos"></div>
       <div id="aba-conteudo"></div>`;
     if ($("#btn-nova")) $("#btn-nova").addEventListener("click", () => Editor.abrir(null));
@@ -709,7 +693,7 @@
   // ------------------------------------------------------------------
   window.App = {
     get sb() { return sb; }, MODO_LOCAL, esc, $, $$, fmt, toast, modal, confirmar, alerta, chamarFuncao,
-    avisoLocalHtml, graficoBarras, ativarGraficos, ICONES,
+    avisoLocalHtml, graficoBarras, ativarGraficos, ICONES, cabecalho, contar, seteDiasAtras,
     abrirBiblioteca, nomesDosArquivos, NOME_ARQ,
     recarregarLista: () => { if (location.hash.startsWith("#/instagram")) rotear(); },
   };

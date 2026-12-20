@@ -41,7 +41,7 @@
     const n = (l) => (l.secoes || []).reduce((t, s) => t + (s.produtos || []).length, 0);
     pag.innerHTML = `
       <div class="cabecalho">
-        <div><h1>Listas de produtos</h1><p class="sub">Páginas com todos os produtos de um post. Na automação, use o modo "Um link" com o botão "Ver a lista completa" apontando pro link da lista.</p></div>
+        <div><span class="sobre">Automação</span><h1>Listas de <em>produtos</em></h1><p class="sub">Páginas com todos os produtos de um post. Na automação, use o modo "Um link" com o botão "Ver a lista completa" apontando pro link da lista.</p></div>
         <button class="btn primario" data-nova>+ Nova lista</button>
       </div>
       ${data.length ? `<div class="lista-auto">${data.map((l) => `

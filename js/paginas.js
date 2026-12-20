@@ -244,7 +244,7 @@ TOM DE VOZ
   // ------------------------------------------------------------------
   // Entrada
   // ------------------------------------------------------------------
-  const TELAS = { tarefas: (pag) => (window.Tarefas ? Tarefas.abrir(pag) : null), producao: (pag) => (window.Producao ? Producao.abrir(pag) : null), ideias: telaIdeias, roteiros: telaRoteiros, carrossel: (pag) => (window.Carrossel ? Carrossel.abrir(pag) : null), publis: (pag) => (window.Publis ? Publis.abrir(pag) : null), marca: telaMarca };
+  const TELAS = { tarefas: (pag) => (window.Tarefas ? Tarefas.abrir(pag) : null), producao: (pag) => (window.Producao ? Producao.abrir(pag) : null), ideias: telaIdeias, roteiros: telaRoteiros, carrossel: (pag) => (window.Carrossel ? Carrossel.abrir(pag) : null), publis: (pag) => (window.Publis ? Publis.abrir(pag) : null), tiktok: (pag) => (window.TikTok ? TikTok.abrir(pag) : null), marca: telaMarca };
 
   function abrir(pag, qual) {
     A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;

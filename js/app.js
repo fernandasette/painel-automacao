@@ -198,7 +198,7 @@
     [null, [["inicio", "#/inicio", "Início"]]],
     ["Planejar", [["calendario", "#/planner/calendario", "Calendário"], ["tarefas", "#/tarefas", "Tarefas"], ["producao", "#/producao", "Produção"], ["ideias", "#/ideias", "Ideias"]]],
     ["Criar", [["roteiros", "#/roteiros", "Roteiros"], ["carrossel", "#/carrossel", "Carrossel Studio"]]],
-    ["Medir", [["metricas", "#/instagram/metricas", "Métricas"], ["publis", "#/publis", "Publis"]]],
+    ["Medir", [["metricas", "#/instagram/metricas", "Instagram"], ["tiktok", "#/tiktok", "TikTok"], ["publis", "#/publis", "Publis"]]],
     ["Marca", [["marca", "#/marca", "Marca"], ["portfolio", "#/portfolio", "Portfólio"]]],
     ["Automação", [["automacoes", "#/instagram/automacoes", "Automações"], ["listas", "#/listas", "Listas"]]],
   ];
@@ -206,7 +206,7 @@
   const SUBABAS = {
     portfolio: [["", "#/portfolio", "Editar"], ["enviar", "#/portfolio/enviar", "Enviar vídeo"], ["videos", "#/portfolio/videos", "Meus vídeos"], ["vitrine", "#/portfolio/vitrine", "Vitrine (Drive)"]],
   };
-  const PAGINAS_NOVAS = ["tarefas", "producao", "ideias", "roteiros", "carrossel", "publis", "marca"];
+  const PAGINAS_NOVAS = ["tarefas", "producao", "ideias", "roteiros", "carrossel", "publis", "marca", "tiktok"];
   const NOME_MARCA = `<span>fernanda</span><span>sette</span>`;
 
   function abrirApp() {

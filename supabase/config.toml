@@ -19,3 +19,8 @@ verify_jwt = false
 # Protegida pelo "state" assinado; as ações (POST) checam o login do painel por dentro.
 [functions.google-agenda]
 verify_jwt = false
+
+# tiktok: o TikTok devolve a pessoa pra cá depois da autorização (sem login).
+# Protegida pelo "state" assinado; as ações (POST) checam o login do painel por dentro.
+[functions.tiktok]
+verify_jwt = false

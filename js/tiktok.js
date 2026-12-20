@@ -4,7 +4,7 @@
 // leitura). O TikTok só informa os seguidores de hoje, então a evolução
 // é montada a partir de um número guardado por dia.
 //
-// window.TikTok = { abrir }
+// window.TikTok = { abrir, dados(forcar) }
 // =====================================================================
 (function () {
   "use strict";
@@ -29,7 +29,7 @@
       "Organizando a despensa", "Look da semana", "Meu skincare da noite", "Tour pela cozinha nova", "Lugares escondidos em BH", "Receita rápida de domingo", "Unboxing de recebidos"];
     const videos = temas.map((t, i) => {
       const views = Math.round([18000, 6200, 41000, 9800, 12500, 5400, 3900, 15200, 22800, 64000, 7100, 8800][i]);
-      return { id: "v" + i, titulo: t, data: new Date(Date.now() - (i * 3 + 1) * 864e5).toISOString(), capa: "", link: "#", views, curtidas: Math.round(views * 0.08), comentarios: Math.round(views * 0.004), compart: Math.round(views * 0.01) };
+      return { id: "v" + i, titulo: t, data: new Date(Date.now() - (i * 3 + 1) * 864e5).toISOString(), capa: "", link: "#", duracao: [42, 95, 28, 61, 74, 33, 120, 25, 58, 31, 88, 47][i], views, curtidas: Math.round(views * 0.08), comentarios: Math.round(views * 0.004), compart: Math.round(views * 0.01) };
     });
     const historico = Array.from({ length: 21 }, (_, i) => ({ dia: ymd(new Date(Date.now() - (20 - i) * 864e5)), seguidores: 12400 + i * 37 + (i > 14 ? 180 : 0), curtidas: 0, videos: 0 }));
     return { perfil: { nome: "fehsette", seguidores: historico[20].seguidores, seguindo: 310, curtidas: 482000, videos: 214 }, videos, historico, demo: true };
@@ -217,5 +217,8 @@
       </section>`;
   }
 
-  window.TikTok = { abrir };
+  /** Os mesmos números da página, pra outras telas (Ideias). */
+  function dados(forcar = false) { A = window.App; esc = A.esc; $ = A.$; return metricas(forcar); }
+
+  window.TikTok = { abrir, dados };
 })();

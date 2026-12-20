@@ -7,7 +7,10 @@
 // Os dados vêm da função ig-insights (modo "ideias") e ficam guardados
 // por 6 horas neste navegador, pra não gastar o limite da API do Instagram.
 //
-// window.Sugestoes = { desenhar(el) }
+// Com rede "tiktok", as sugestões saem dos seus vídeos do TikTok (views,
+// comentários, compartilhamentos, duração e dia da semana).
+//
+// window.Sugestoes = { desenhar(el, forcar, rede) }
 // =====================================================================
 (function () {
   "use strict";
@@ -70,9 +73,51 @@
     return { ...dados, em: Date.now() };
   }
 
+  async function buscarTikTok(forcar) {
+    if (!window.TikTok || !TikTok.dados) return { erro: "página do TikTok não carregou" };
+    const r = await TikTok.dados(forcar);
+    if (!r || r.erro) return { erro: (r && r.erro) || "TikTok não conectado", desconectado: !!(r && r.desconectado) };
+    return { videos: r.videos || [], demo: !!r.demo, em: r.em };
+  }
+
   // ------------------------------------------------------------------
   // Análise
   // ------------------------------------------------------------------
+  function analisarTikTok(d) {
+    const sug = [];
+    const vids = (d.videos || []).filter((v) => typeof v.views === "number" && v.views > 0);
+    if (vids.length < 3) return sug;
+    const med = mediana(vids.map((v) => v.views));
+    const tema = (v) => primeiraLinha(v.titulo) || `vídeo de ${dataBR(v.data)}`;
+    // 1) deu certo: bem acima da sua mediana de views
+    vids.filter((v) => v.views >= med * 1.5).sort((a, b) => b.views - a.views).slice(0, 3).forEach((v) => {
+      sug.push({ cor: "pessego", sobre: "Deu certo", titulo: `“${tema(v)}” teve ${vezes(v.views / med)}× as suas views normais`,
+        texto: `${dataBR(v.data)} · ${num(v.views)} views. Que tal uma parte 2 ou outro do mesmo tema?`, ideia: `Parte 2: ${tema(v)}`, link: v.link });
+    });
+    // 2) mais compartilhado (proporcional às views)
+    const comp = vids.filter((v) => (v.compart || 0) >= 5).sort((a, b) => b.compart / b.views - a.compart / a.views)[0];
+    if (comp) sug.push({ cor: "rosinha", sobre: "Mandaram pros amigos", titulo: `“${tema(comp)}” foi o mais compartilhado`, texto: `${num(comp.compart)} compartilhamentos. Assunto que as pessoas mandam umas pras outras leva o vídeo pra gente nova.`, ideia: `Continuação de: ${tema(comp)}`, link: comp.link });
+    // 3) mais comentado
+    const coment = vids.filter((v) => (v.comentarios || 0) >= 5 && v !== comp).sort((a, b) => b.comentarios / b.views - a.comentarios / a.views)[0];
+    if (coment) sug.push({ cor: "lavanda", sobre: "Gerou conversa", titulo: `“${tema(coment)}” foi o que mais rendeu comentários`, texto: `${num(coment.comentarios)} comentários. Volte nele, veja o que perguntaram e responda num vídeo novo.`, ideia: `Respondendo os comentários de: ${tema(coment)}`, link: coment.link });
+    // 4) duração que mais funciona
+    const faixa = (s) => (s < 30 ? "curtos (até 30s)" : s <= 60 ? "de 30s a 1 min" : "com mais de 1 min");
+    const porFaixa = {};
+    vids.filter((v) => typeof v.duracao === "number" && v.duracao > 0).forEach((v) => (porFaixa[faixa(v.duracao)] = porFaixa[faixa(v.duracao)] || []).push(v.views));
+    const faixas = Object.entries(porFaixa).filter(([, l]) => l.length >= 2).map(([f, l]) => [f, mediana(l)]).sort((a, b) => b[1] - a[1]);
+    if (faixas.length >= 2 && faixas[0][1] >= faixas[faixas.length - 1][1] * 1.3) {
+      sug.push({ cor: "salvia", sobre: "Duração", titulo: `Seus vídeos ${faixas[0][0]} têm ${vezes(faixas[0][1] / faixas[faixas.length - 1][1])}× mais views que os ${faixas[faixas.length - 1][0]}`, texto: `Na mediana dos seus últimos ${vids.length} vídeos. Vale testar mais nesse tamanho.` });
+    }
+    // 5) melhor dia da semana
+    const porDia = {};
+    vids.forEach((v) => { const k = new Date(v.data).getDay(); (porDia[k] = porDia[k] || []).push(v.views); });
+    const dias = Object.entries(porDia).filter(([, l]) => l.length >= 2).map(([k, l]) => [Number(k), mediana(l)]).sort((a, b) => b[1] - a[1]);
+    if (vids.length >= 8 && dias.length >= 3 && dias[0][1] >= med * 1.2) {
+      sug.push({ cor: "manteiga", sobre: "Melhor dia", titulo: `Vídeos postados ${["no domingo", "na segunda", "na terça", "na quarta", "na quinta", "na sexta", "no sábado"][dias[0][0]]} têm mais views`, texto: `${vezes(dias[0][1] / med)}× a sua mediana. Bom dia pra postar o que você mais quer que veja.` });
+    }
+    return sug.map((s) => ({ ...s, formato: "TikTok" }));
+  }
+
   function agruparPerguntas(perguntas) {
     const itens = perguntas.map((p) => ({
       ...p,
@@ -147,20 +192,24 @@
   // ------------------------------------------------------------------
   // Tela
   // ------------------------------------------------------------------
-  async function desenhar(el, forcar = false) {
+  async function desenhar(el, forcar = false, rede = "instagram") {
     A = window.App; esc = A.esc;
     if (!el) return;
-    el.innerHTML = `<p class="muted">Lendo seus posts e comentários...</p>`;
-    const d = await buscar(forcar);
-    if (!el.isConnected) return;
+    const tt = rede === "tiktok";
+    el.dataset.rede = rede;
+    el.innerHTML = `<p class="muted">${tt ? "Lendo seus vídeos do TikTok..." : "Lendo seus posts e comentários..."}</p>`;
+    const d = tt ? await buscarTikTok(forcar) : await buscar(forcar);
+    if (!el.isConnected || el.dataset.rede !== rede) return; // trocou de rede enquanto carregava
     if (d.erro) {
-      el.innerHTML = `<p class="pl-txt">Não consegui ler o Instagram agora (${esc(d.erro)}). Confira a conexão em <a href="#/instagram/metricas">Métricas</a>.</p>`;
+      el.innerHTML = tt
+        ? `<p class="pl-txt">${d.desconectado ? "O TikTok não está conectado." : `Não consegui ler o TikTok agora (${esc(d.erro)}).`} Confira em <a href="#/tiktok">TikTok</a>.</p>`
+        : `<p class="pl-txt">Não consegui ler o Instagram agora (${esc(d.erro)}). Confira a conexão em <a href="#/instagram/metricas">Métricas</a>.</p>`;
       return;
     }
-    const sug = analisar(d);
+    const sug = tt ? analisarTikTok(d) : analisar(d);
     const quando = d.demo ? "Exemplo (modo de teste)" : d.em ? `Atualizado ${Math.round((Date.now() - d.em) / 60000) < 2 ? "agora" : `há ${Math.round((Date.now() - d.em) / 60000) < 60 ? Math.round((Date.now() - d.em) / 60000) + " min" : Math.round((Date.now() - d.em) / 3600000) + " h"}`}` : "";
     el.innerHTML = `
-      <div class="sg-topo"><span class="pequeno">${esc(quando)} · ${(d.posts || []).length} posts dos últimos 90 dias</span>${d.demo ? "" : `<button type="button" class="link-btn pequeno" data-sg-atualizar>Atualizar</button>`}</div>
+      <div class="sg-topo"><span class="pequeno">${esc(quando)} · ${tt ? `${(d.videos || []).length} vídeos mais recentes` : `${(d.posts || []).length} posts dos últimos 90 dias`}</span>${d.demo ? "" : `<button type="button" class="link-btn pequeno" data-sg-atualizar>Atualizar</button>`}</div>
       ${(d.avisos || []).map((a) => `<p class="pequeno sg-aviso">${esc(a)}</p>`).join("")}
       ${sug.length ? sug.map((s, i) => `
         <div class="pg-sug sg" style="--bg:var(--${s.cor})">
@@ -169,18 +218,18 @@
           <span>${esc(s.texto)}</span>
           ${s.ideia || (s.link && s.link !== "#") ? `<div class="sg-acoes">
             ${s.ideia ? `<button type="button" class="btn contorno pequeno" data-sg-quadro="${i}">Pro quadro ${SETA}</button>` : ""}
-            ${s.link && s.link !== "#" ? `<a class="link-btn pequeno" href="${esc(s.link)}" target="_blank" rel="noopener">Ver o post</a>` : ""}
+            ${s.link && s.link !== "#" ? `<a class="link-btn pequeno" href="${esc(s.link)}" target="_blank" rel="noopener">${tt ? "Ver o vídeo" : "Ver o post"}</a>` : ""}
           </div>` : ""}
-        </div>`).join("") : `<p class="pl-txt">Ainda não tem posts suficientes pra comparar. Volte depois de postar mais um pouco.</p>`}`;
+        </div>`).join("") : `<p class="pl-txt">Ainda não tem ${tt ? "vídeos" : "posts"} suficientes pra comparar. Volte depois de postar mais um pouco.</p>`}`;
     el.onclick = async (e) => {
-      if (e.target.closest("[data-sg-atualizar]")) { e.stopPropagation(); return desenhar(el, true); }
+      if (e.target.closest("[data-sg-atualizar]")) { e.stopPropagation(); return desenhar(el, true, rede); }
       const b = e.target.closest("[data-sg-quadro]");
       if (!b) return;
       e.stopPropagation();
       const s = sug[Number(b.dataset.sgQuadro)];
       if (!s || !window.Producao) return;
       const formato = s.formato === "Vídeo" ? "Reels" : s.formato || "Reels";
-      const ok = await Producao.criarDeIdeia(s.ideia, { formato, notas: `Sugestão do painel: ${s.titulo}${s.link && s.link !== "#" ? `\nPost: ${s.link}` : ""}` });
+      const ok = await Producao.criarDeIdeia(s.ideia, { formato, notas: `Sugestão do painel (${tt ? "TikTok" : "Instagram"}): ${s.titulo}${s.link && s.link !== "#" ? `\n${tt ? "Vídeo" : "Post"}: ${s.link}` : ""}` });
       if (ok) { A.toast("Foi pro quadro, na coluna Ideia ✓"); b.disabled = true; b.textContent = "No quadro ✓"; }
     };
   }

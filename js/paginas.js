@@ -43,43 +43,63 @@
   // IDEIAS (anotar funciona; sugestões são exemplo)
   // ------------------------------------------------------------------
   const SETA_P = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
+  const REDES = { instagram: "Instagram", tiktok: "TikTok" };
   function telaIdeias(pag) {
+    let rede = localStorage.getItem("ideias_rede") === "tiktok" ? "tiktok" : "instagram";
+    // ideia antiga (sem rede) aparece nas duas
+    const daRede = (i) => !i.r || i.r === rede;
     const desenhar = () => {
-      const lista = ler("ideias_v1", []);
+      const lista = ler("ideias_v1", []).map((i, k) => ({ ...i, k })).filter(daRede);
       $("#pg-ideias-lista").innerHTML = lista.length
-        ? lista.map((i, k) => `<li><span>${esc(i.t)}</span><button class="btn contorno pequeno" data-quadro="${k}" title="Levar pro Quadro de produção">Pro quadro ${SETA_P}</button><button class="btn fantasma pequeno" data-apagar="${k}" aria-label="Apagar ideia">✕</button></li>`).join("")
-        : `<li class="pg-vazio">Nenhuma ideia anotada ainda. Escreva acima e aperte Enter.</li>`;
+        ? lista.map((i) => `<li><span>${esc(i.t)}</span><button class="btn contorno pequeno" data-quadro="${i.k}" title="Levar pro Quadro de produção">Pro quadro ${SETA_P}</button><button class="btn fantasma pequeno" data-apagar="${i.k}" aria-label="Apagar ideia">✕</button></li>`).join("")
+        : `<li class="pg-vazio">Nenhuma ideia pro ${REDES[rede]} ainda. Escreva acima e aperte Enter.</li>`;
+    };
+    const montar = () => {
+      $$("[data-rede]", pag).forEach((b) => { b.classList.toggle("ativo", b.dataset.rede === rede); b.setAttribute("aria-pressed", String(b.dataset.rede === rede)); });
+      $("#pg-ideia").placeholder = rede === "tiktok" ? "Ex.: trend do momento com a obra" : "Ex.: mostrar a rotina de domingo";
+      $("#pg-ideias-tit").innerHTML = `Ideias pro <em>${REDES[rede]}</em>`;
+      $("#pg-sug-tit").innerHTML = `O que gravar no <em>${REDES[rede]}</em>`;
+      desenhar();
+      if (window.Sugestoes) Sugestoes.desenhar($("#pg-sugestoes"), false, rede);
     };
     pag.innerHTML = `
-      ${A.cabecalho({ sobre: "Planejar", titulo: "Banco de <em>ideias</em>", sub: "Anote na hora que a ideia aparecer. Depois é só mandar pro quadro de produção." })}
+      ${A.cabecalho({ sobre: "Planejar", titulo: "Banco de <em>ideias</em>", sub: "Anote na hora que a ideia aparecer. Depois é só mandar pro quadro de produção.",
+        acoes: `<div class="segmentos" role="group" aria-label="Rede">${Object.entries(REDES).map(([k, n]) => `<button type="button" data-rede="${k}">${n}</button>`).join("")}</div>` })}
       <div class="pg-duas">
         <section class="pl-card">
-          ${titulo("Anotar", "Ideia <em>rápida</em>")}
-          <form class="linha" id="pg-ideia-form"><input class="campo" id="pg-ideia" placeholder="Ex.: mostrar a rotina de domingo" autocomplete="off"><button class="btn primario">Anotar</button></form>
+          <div class="sec-tit"><span class="sobre">Anotar</span><h2 class="tit-serif" id="pg-ideias-tit"></h2></div>
+          <form class="linha" id="pg-ideia-form"><input class="campo" id="pg-ideia" autocomplete="off"><button class="btn primario">Anotar</button></form>
           <ul class="pg-ideias" id="pg-ideias-lista"></ul>
         </section>
         <section class="pl-card pg-sugestoes">
-          ${titulo("Sugestões", "O que <em>gravar</em>")}
+          <div class="sec-tit"><span class="sobre">Sugestões</span><h2 class="tit-serif" id="pg-sug-tit"></h2></div>
           <div id="pg-sugestoes"></div>
         </section>
       </div>`;
-    desenhar();
-    if (window.Sugestoes) Sugestoes.desenhar($("#pg-sugestoes"));
+    montar();
     $("#pg-ideia-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const i = $("#pg-ideia");
       const t = i.value.trim();
       if (!t) return;
-      gravar("ideias_v1", [{ t, em: Date.now() }, ...ler("ideias_v1", [])]);
+      gravar("ideias_v1", [{ t, r: rede, em: Date.now() }, ...ler("ideias_v1", [])]);
       i.value = "";
       desenhar();
     });
     pag.onclick = async (e) => {
+      const r = e.target.closest("[data-rede]");
+      if (r) {
+        if (r.dataset.rede === rede) return;
+        rede = r.dataset.rede;
+        localStorage.setItem("ideias_rede", rede);
+        montar();
+        return;
+      }
       const q = e.target.closest("[data-quadro]");
       if (q && window.Producao) {
         const l = ler("ideias_v1", []);
         const ideia = l[Number(q.dataset.quadro)];
-        if (!ideia || !(await Producao.criarDeIdeia(ideia.t))) return;
+        if (!ideia || !(await Producao.criarDeIdeia(ideia.t, ideia.r === "tiktok" || (!ideia.r && rede === "tiktok") ? { formato: "TikTok" } : {}))) return;
         l.splice(Number(q.dataset.quadro), 1);
         gravar("ideias_v1", l);
         desenhar();

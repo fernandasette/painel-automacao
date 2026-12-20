@@ -175,7 +175,7 @@
       const chave = "trello:" + p.link;
       if (ja.has(chave) || ja.has(semAc(p.titulo))) return;
       const limpo = p.descricao.replace(/\*\*|__|^#+\s*/gm, "").replace(/‌/g, "").replace(/\n{3,}/g, "\n\n").trim();
-      lista.push({ id: "r" + Math.random().toString(36).slice(2, 10), titulo: p.titulo, gancho: "", corpo: limpo, cta: "", em: Date.now(), origemId: chave, origem: "Trello" });
+      lista.push({ id: "r" + Math.random().toString(36).slice(2, 10), titulo: p.titulo, rede: "Reels", texto: limpo, briefing: "", conversa: [], em: Date.now(), origemId: chave, origem: "Trello" });
       n++;
     });
     localStorage.setItem("roteiros_v1", JSON.stringify(lista));

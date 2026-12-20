@@ -496,7 +496,7 @@
     arrumarInicio();
   }
   let larguraAntes = ehCel();
-  window.addEventListener("resize", () => { if (ehCel() !== larguraAntes) { larguraAntes = ehCel(); arrumarInicio(); } });
+  window.addEventListener("resize", () => { if (ehCel() !== larguraAntes) { larguraAntes = ehCel(); if (A) arrumarInicio(); } });
 
   /** Barrinhas do cartão de número (a última fica em rosa forte). */
   function miniBarras(valores) {

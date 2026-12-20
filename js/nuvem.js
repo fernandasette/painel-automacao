@@ -13,7 +13,7 @@
 (function () {
   "use strict";
 
-  const CHAVES = ["publis_v1", "ideias_v1", "roteiros_v1", "marca_v1", "inicio_layout_v1"];
+  const CHAVES = ["publis_v1", "ideias_v1", "roteiros_v1", "marca_v1", "inicio_layout_v1", "tom_v1"];
   const META = "nuvem_meta";
   const TABELA = "painel_dados";
   const gravarOrig = Storage.prototype.setItem;

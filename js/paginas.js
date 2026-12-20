@@ -116,72 +116,225 @@
   }
 
   // ------------------------------------------------------------------
-  // ROTEIROS (funciona: escreve, calcula o tempo de fala, copia)
+  // ROTEIROS: um texto só por roteiro, briefing opcional (só o resumo fica
+  // guardado) e o Claude pra gerar, discutir e reescrever no tom dela.
+  // Roteiros "com a cara dela" (tom_v1) viram exemplo pro Claude.
   // ------------------------------------------------------------------
-  const novoRoteiro = () => ({ id: "r" + Date.now(), titulo: "Roteiro sem nome", gancho: "", corpo: "", cta: "", em: Date.now() });
+  const REDES_ROT = ["Reels", "TikTok", "Stories"];
+  const novoRoteiro = () => ({ id: "r" + Date.now(), titulo: "Roteiro sem nome", rede: "Reels", texto: "", briefing: "", briefingNome: "", conversa: [], em: Date.now() });
+  /** Roteiro antigo (gancho, corpo, cta separados) vira um texto só. */
+  const migrarRoteiro = (x) => {
+    if (x.texto === undefined) { x.texto = [x.gancho, x.corpo, x.cta].map((t) => (t || "").trim()).filter(Boolean).join("\n\n"); delete x.gancho; delete x.corpo; delete x.cta; }
+    if (!Array.isArray(x.conversa)) x.conversa = [];
+    if (!x.rede) x.rede = "Reels";
+    return x;
+  };
+  /** Separa a resposta do Claude em falas e roteiros (<roteiro>...</roteiro>). */
+  const partesResposta = (t) => {
+    const out = []; const re = /<roteiro>\s*([\s\S]*?)\s*<\/roteiro>/gi; let ult = 0, m;
+    while ((m = re.exec(t))) { if (m.index > ult) out.push({ fala: t.slice(ult, m.index).trim() }); out.push({ roteiro: m[1].trim() }); ult = re.lastIndex; }
+    if (ult < t.length) out.push({ fala: t.slice(ult).trim() });
+    return out.filter((p) => p.fala || p.roteiro);
+  };
+  const lerTom = () => { const t = ler("tom_v1", {}); return { exemplos: Array.isArray(t.exemplos) ? t.exemplos : [] }; };
+  const paraBase64 = (arq) => new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = erro; r.readAsDataURL(arq); });
 
   function telaRoteiros(pag) {
-    let lista = ler("roteiros_v1", []);
-    if (!lista.length) lista = [{ ...novoRoteiro(), titulo: "5 cafés pra conhecer em BH", gancho: "Se você mora em BH e ainda não foi nesses cafés, salva esse vídeo.", corpo: "Primeiro: ...\nSegundo: ...\nTerceiro: ...", cta: "Qual eu esqueci? Me conta nos comentários." }];
+    let lista = ler("roteiros_v1", []).map(migrarRoteiro);
+    if (!lista.length) lista = [novoRoteiro()];
     let atual = lista[0].id;
+    let ocupado = false;
     const salvar = () => gravar("roteiros_v1", lista);
     const r = () => lista.find((x) => x.id === atual) || lista[0];
-    const palavras = (x) => [x.gancho, x.corpo, x.cta].join(" ").trim().split(/\s+/).filter(Boolean).length;
-    const tempo = (x) => Math.round(palavras(x) / 2.5); // ~150 palavras por minuto
+    const palavras = (x) => (x.texto || "").replace(/\[[^\]]*\]/g, " ").trim().split(/\s+/).filter(Boolean).length;
+    const tempo = (x) => Math.round(palavras(x) / 2.5); // ~150 palavras por minuto (sem contar as [cenas])
+    const fmtTempo = (s) => (s < 60 ? s + "s" : Math.floor(s / 60) + "min " + (s % 60) + "s");
 
     const desenharLista = () => {
       $("#pg-rot-lista").innerHTML = lista.map((x) => `
-        <button class="pg-rot-item ${x.id === atual ? "ativo" : ""}" data-rot="${x.id}"><b>${esc(x.titulo || "Sem nome")}</b><span>${tempo(x)}s de fala</span></button>`).join("");
+        <button class="pg-rot-item ${x.id === atual ? "ativo" : ""}" data-rot="${x.id}"><b>${esc(x.titulo || "Sem nome")}</b><span>${esc(x.rede || "Reels")} · ${tempo(x)}s de fala${x.briefing ? " · com briefing" : ""}</span></button>`).join("");
     };
     const desenharTempo = () => {
-      const x = r();
-      const s = tempo(x);
-      $("#pg-rot-tempo").innerHTML = `<b>${s < 60 ? s + "s" : Math.floor(s / 60) + "min " + (s % 60) + "s"}</b> de fala · ${palavras(x)} palavras${s > 90 ? ' · <span class="pg-alerta">longo pra reels</span>' : ""}`;
+      const x = r(), s = tempo(x);
+      $("#pg-rot-tempo").innerHTML = `<b>${fmtTempo(s)}</b> de fala · ${palavras(x)} palavras${s > 90 && x.rede !== "Stories" ? ' · <span class="pg-alerta">longo pra vídeo curto</span>' : ""}`;
     };
+    const desenharBriefing = () => {
+      const x = r();
+      $("#pg-rot-brief").innerHTML = x.briefing
+        ? `<div class="pg-rot-brief-cab"><b>Briefing${x.briefingNome ? ` · <span class="pequeno">${esc(x.briefingNome)}</span>` : ""}</b><button class="btn fantasma pequeno" data-tirar-brief>Tirar briefing</button></div>
+           <textarea class="campo" data-campo="briefing" rows="6" aria-label="Resumo do briefing">${esc(x.briefing)}</textarea>
+           <p class="pequeno">Só esse resumo fica guardado. O arquivo não ocupa espaço em lugar nenhum.</p>`
+        : `<div class="pg-rot-brief-vazio">
+             <span><b>Briefing</b> <span class="pequeno">(opcional)</span><br><span class="pequeno">Se a marca mandou um, sobe aqui que o Claude segue o que ela pediu.</span></span>
+             <span class="pg-rot-brief-bts"><label class="btn contorno pequeno">Subir PDF ou foto<input type="file" accept="application/pdf,image/png,image/jpeg,image/webp,text/plain" data-brief-arq hidden></label><button class="btn fantasma pequeno" data-brief-colar>Colar texto</button></span>
+           </div>`;
+    };
+    const desenharConversa = () => {
+      const x = r(), box = $("#pg-rot-chat");
+      if (!x.conversa.length) {
+        box.innerHTML = `<p class="pequeno pg-rot-chat-vazio">Sem ideia? Aperte <b>Gerar</b> que o Claude manda opções${x.briefing ? " seguindo o briefing" : ""}. Também dá pra pedir do seu jeito: “mais engraçado”, “gancho com pergunta”, “versão de 30s”.</p>`;
+        return;
+      }
+      box.innerHTML = x.conversa.map((m, i) => {
+        if (m.papel === "eu") return `<div class="pg-rot-msg eu">${esc(m.texto)}</div>`;
+        let n = -1;
+        return `<div class="pg-rot-msg ia">${partesResposta(m.texto).map((p) => {
+          if (p.fala) return `<p>${esc(p.fala)}</p>`;
+          n++;
+          if ((m.descartados || []).includes(n)) return `<div class="pg-rot-op descartado"><span class="pequeno">Opção descartada</span><button class="btn fantasma pequeno" data-voltar-op="${i}:${n}">Desfazer</button></div>`;
+          return `<div class="pg-rot-op"><div class="pg-rot-op-txt">${esc(p.roteiro)}</div>
+            <div class="pg-rot-op-bts"><button class="btn primario pequeno" data-usar-op="${i}:${n}">Usar este</button><button class="btn fantasma pequeno" data-copiar-op="${i}:${n}">Copiar</button><button class="btn fantasma pequeno" data-descartar-op="${i}:${n}">Descartar</button></div></div>`;
+        }).join("")}</div>`;
+      }).join("") + (ocupado ? `<div class="pg-rot-msg ia pg-rot-pensando">O Claude está escrevendo…</div>` : "");
+      box.scrollTop = box.scrollHeight;
+    };
+    const roteiroDa = (ref) => { const [i, n] = ref.split(":").map(Number); return partesResposta(r().conversa[i]?.texto || "").filter((p) => p.roteiro)[n]?.roteiro || ""; };
     const desenharEditor = () => {
       const x = r();
       $("#pg-rot-editor").innerHTML = `
         <input class="campo pg-rot-nome" data-campo="titulo" value="${esc(x.titulo)}" aria-label="Nome do roteiro">
-        <div class="grupo"><label>Gancho <span class="pequeno">(os 3 primeiros segundos)</span></label><textarea class="campo" data-campo="gancho" rows="2">${esc(x.gancho)}</textarea></div>
-        <div class="grupo"><label>Desenvolvimento</label><textarea class="campo alto" data-campo="corpo" rows="8">${esc(x.corpo)}</textarea></div>
-        <div class="grupo"><label>Chamada final</label><textarea class="campo" data-campo="cta" rows="2">${esc(x.cta)}</textarea></div>
+        <div class="segmentos pg-rot-rede" role="group" aria-label="Onde vai postar">${REDES_ROT.map((n) => `<button type="button" data-rede-rot="${n}" class="${x.rede === n ? "ativo" : ""}">${n}</button>`).join("")}</div>
+        <div class="pg-rot-brief" id="pg-rot-brief"></div>
+        <div class="grupo"><label for="pg-rot-texto">Roteiro</label>
+          <textarea class="campo alto pg-rot-texto" id="pg-rot-texto" data-campo="texto" rows="12" placeholder="Escreve aqui se já tiver uma ideia (gancho, desenvolvimento e chamada, tudo junto). Ou deixa em branco e pede pro Claude aí embaixo.">${esc(x.texto)}</textarea></div>
         <p class="pg-rot-tempo" id="pg-rot-tempo"></p>
         <div class="pg-rot-acoes">
           <button class="btn primario" data-copiar-rot>Copiar roteiro</button>
-          <button class="btn contorno" data-prompt-rot title="Cola no app do Claude e ele melhora o roteiro com a sua voz">Copiar prompt pro Claude</button>
+          <button class="btn contorno" data-reescrever title="Manda o que está escrito pro Claude ajustar pro seu tom">Reescrever no meu tom</button>
+          <button class="btn contorno" data-minha-cara title="Guarda como exemplo: o Claude aprende seu jeito de falar">⭐ Tem a minha cara</button>
           <button class="btn fantasma perigo" data-apagar-rot>Apagar</button>
-        </div>`;
-      desenharTempo();
+        </div>
+        <section class="pg-rot-ia">
+          <div class="pg-rot-ia-cab"><h3 class="tit-serif">Criar com o <em>Claude</em></h3>${x.conversa.length ? `<button class="btn fantasma pequeno" data-limpar-chat>Limpar conversa</button>` : ""}</div>
+          <div class="pg-rot-chat" id="pg-rot-chat" aria-live="polite"></div>
+          <form class="pg-rot-pedir" id="pg-rot-pedir">
+            <textarea class="campo" id="pg-rot-pedido" rows="2" placeholder="Opcional: diga o que quer (ou só aperte Gerar)"></textarea>
+            <button class="btn primario" ${ocupado ? "disabled" : ""}>${ocupado ? "Gerando…" : "Gerar"}</button>
+          </form>
+        </section>`;
+      desenharTempo(); desenharBriefing(); desenharConversa();
     };
 
+    const tomInfo = () => { const n = lerTom().exemplos.length; return n ? `O Claude já tem ${n} roteiro${n > 1 ? "s" : ""} seu${n > 1 ? "s" : ""} de exemplo pra pegar o seu tom.` : "Marque ⭐ nos roteiros que têm a sua cara: o Claude usa eles pra pegar o seu jeito de falar."; };
     pag.innerHTML = `
-      ${A.cabecalho({ sobre: "Criar", titulo: "Seus <em>roteiros</em>", sub: "Gancho, desenvolvimento e chamada final, com o tempo de fala calculado.", acoes: `<button class="btn primario" data-novo-rot>+ Novo roteiro</button>` })}
+      ${A.cabecalho({ sobre: "Criar", titulo: "Seus <em>roteiros</em>", sub: "Escreva, suba o briefing da marca (se tiver) e peça ideias pro Claude. Ele aprende o seu tom com os roteiros que você aprova.", acoes: `<button class="btn primario" data-novo-rot>+ Novo roteiro</button>` })}
       <div class="pg-rot">
-        <section class="pl-card pg-rot-lado">${titulo("Seus", "Roteiros")}<div id="pg-rot-lista" class="pg-rot-lista"></div></section>
+        <section class="pl-card pg-rot-lado">${titulo("Seus", "Roteiros")}<div id="pg-rot-lista" class="pg-rot-lista"></div><p class="pequeno pg-rot-tom" id="pg-rot-tom"></p></section>
         <section class="pl-card" id="pg-rot-editor"></section>
-      </div>
-      <p class="pequeno pg-nota">Por enquanto os roteiros ficam guardados só neste navegador.</p>`;
-    desenharLista(); desenharEditor();
+      </div>`;
+    const desenharTom = () => { $("#pg-rot-tom").textContent = tomInfo(); };
+    desenharLista(); desenharEditor(); desenharTom();
+
+    /** Fala com a função roteiro-ia e trata a falta de chave / modo local. */
+    async function ia(body) {
+      if (!A.sb) { A.alerta("Só no painel no ar", "O Claude funciona no painel publicado (com login). Aqui é o modo de teste local."); return null; }
+      const res = await A.chamarFuncao("roteiro-ia", body);
+      if (res.erro === "sem_chave") { A.alerta("Falta ligar o Claude", "Coloque a chave ANTHROPIC_API_KEY em Supabase > Edge Functions > Secrets. Depois é só voltar aqui."); return null; }
+      if (res.erro) { A.toast(res.erro === "sem_supabase" ? "Sem conexão com o painel" : res.erro); return null; }
+      return res;
+    }
+    async function gerar(pedido, mostrar) {
+      if (ocupado) return;
+      const x = r();
+      const conversa = x.conversa.map((m) => ({ papel: m.papel, texto: m.papel === "ia" && (m.descartados || []).length ? `${m.texto}\n\n(Ela descartou a(s) opção(ões) ${m.descartados.map((d) => d + 1).join(", ")}.)` : m.texto }));
+      x.conversa.push({ papel: "eu", texto: mostrar || pedido || "Gerar", em: Date.now() });
+      ocupado = true; salvar(); desenharEditor();
+      const M = window.Marca;
+      const res = await ia({ acao: "gerar", roteiro: { titulo: x.titulo, rede: x.rede, briefing: x.briefing, texto: x.texto }, conversa, pedido, exemplos: lerTom().exemplos.slice(0, 8).map((e) => e.t), marca: M ? M.dados().prompt || M.PROMPT_PADRAO : "" });
+      ocupado = false;
+      const y = lista.find((z) => z.id === x.id);
+      if (res && y) { y.conversa.push({ papel: "ia", texto: res.texto, em: Date.now() }); y.conversa = y.conversa.slice(-30); }
+      else if (y) y.conversa.pop();
+      salvar();
+      if (r().id === x.id) desenharEditor();
+    }
+    async function lerBriefing(body, nome) {
+      if (ocupado) return;
+      ocupado = true; A.toast("Lendo o briefing…");
+      const x = r();
+      const res = await ia({ acao: "briefing", ...body });
+      ocupado = false;
+      if (!res) return;
+      x.briefing = res.resumo; x.briefingNome = nome || ""; x.em = Date.now();
+      salvar(); desenharLista();
+      if (r().id === x.id) desenharEditor();
+      A.toast("Briefing lido ✓");
+    }
 
     pag.oninput = (e) => {
       const c = e.target.dataset.campo;
       if (!c) return;
       r()[c] = e.target.value;
       r().em = Date.now();
-      salvar(); desenharTempo(); desenharLista();
+      salvar();
+      if (c !== "briefing") { desenharTempo(); desenharLista(); }
+    };
+    pag.onchange = async (e) => {
+      const inp = e.target.closest("[data-brief-arq]");
+      if (!inp || !inp.files[0]) return;
+      const arq = inp.files[0]; inp.value = "";
+      if (arq.size > 10 * 1024 * 1024) { A.toast("Arquivo grande demais (máximo 10 MB)"); return; }
+      if (arq.type === "text/plain") return lerBriefing({ texto: await arq.text() }, arq.name);
+      lerBriefing({ arquivo: { tipo: arq.type, nome: arq.name, base64: await paraBase64(arq) } }, arq.name);
+    };
+    pag.onsubmit = (e) => {
+      if (e.target.id !== "pg-rot-pedir") return;
+      e.preventDefault();
+      gerar($("#pg-rot-pedido").value.trim());
+    };
+    pag.onkeydown = (e) => {
+      if (e.target.id === "pg-rot-pedido" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); gerar(e.target.value.trim()); }
     };
     pag.onclick = async (e) => {
       const it = e.target.closest("[data-rot]");
       if (it) { atual = it.dataset.rot; desenharLista(); desenharEditor(); return; }
       if (e.target.closest("[data-novo-rot]")) { const n = novoRoteiro(); lista.unshift(n); atual = n.id; salvar(); desenharLista(); desenharEditor(); $("[data-campo=titulo]").select(); return; }
       const x = r();
-      const texto = `${x.titulo}\n\nGANCHO\n${x.gancho}\n\nDESENVOLVIMENTO\n${x.corpo}\n\nCHAMADA FINAL\n${x.cta}`;
-      if (e.target.closest("[data-copiar-rot]")) return copiar(texto, "Roteiro copiado ✓");
-      if (e.target.closest("[data-prompt-rot]")) {
-        return copiar(`Melhore este roteiro de vídeo curto (Reels/TikTok) mantendo o meu jeito de falar. Deixe o gancho mais forte nos 3 primeiros segundos, corte o que não for essencial e mantenha até 60 segundos de fala. Me devolva no mesmo formato (GANCHO, DESENVOLVIMENTO, CHAMADA FINAL).\n\n${texto}`, "Prompt copiado ✓ Cole no app do Claude");
+      const rd = e.target.closest("[data-rede-rot]");
+      if (rd) { x.rede = rd.dataset.redeRot; salvar(); $$("[data-rede-rot]", pag).forEach((b) => b.classList.toggle("ativo", b === rd)); desenharLista(); desenharTempo(); return; }
+      if (e.target.closest("[data-copiar-rot]")) return copiar(x.texto, "Roteiro copiado ✓");
+      if (e.target.closest("[data-reescrever]")) {
+        if (!x.texto.trim()) { A.toast("Escreva alguma coisa no roteiro primeiro"); return; }
+        return gerar(`Reescreva este roteiro no meu tom, mantendo a ideia:\n\n${x.texto}`, "Reescreve no meu tom o que eu escrevi");
+      }
+      if (e.target.closest("[data-minha-cara]")) {
+        if (!x.texto.trim()) { A.toast("O roteiro está vazio"); return; }
+        const t = lerTom();
+        if (t.exemplos.some((ex) => ex.t === x.texto.trim())) { A.toast("Esse já está nos exemplos ✓"); return; }
+        t.exemplos = [{ t: x.texto.trim(), titulo: x.titulo, em: Date.now() }, ...t.exemplos].slice(0, 12);
+        gravar("tom_v1", t); desenharTom();
+        A.toast("Guardado ✓ O Claude vai usar como exemplo do seu tom");
+        return;
+      }
+      if (e.target.closest("[data-brief-colar]")) {
+        let t = "";
+        const ok = await A.modal(`<h2>Colar briefing</h2><div class="grupo"><textarea class="campo" id="pg-brief-txt" rows="10" placeholder="Cole aqui o texto que a marca mandou"></textarea></div>
+          <div class="acoes"><button class="btn fantasma" data-acao="fim:nao">Cancelar</button><button class="btn primario" data-acao="fim:ok">Ler briefing</button></div>`,
+          { aoAbrir: (el) => { const ta = el.querySelector("#pg-brief-txt"); ta.focus(); ta.addEventListener("input", () => { t = ta.value; }); } });
+        if (ok === "ok" && t.trim()) lerBriefing({ texto: t }, "texto colado");
+        return;
+      }
+      if (e.target.closest("[data-tirar-brief]")) { x.briefing = ""; x.briefingNome = ""; salvar(); desenharBriefing(); desenharLista(); return; }
+      if (e.target.closest("[data-limpar-chat]")) { x.conversa = []; salvar(); desenharEditor(); return; }
+      const op = e.target.closest("[data-usar-op],[data-copiar-op],[data-descartar-op],[data-voltar-op]");
+      if (op) {
+        const ref = op.dataset.usarOp || op.dataset.copiarOp || op.dataset.descartarOp || op.dataset.voltarOp;
+        const [i, n] = ref.split(":").map(Number), m = x.conversa[i];
+        if (op.dataset.copiarOp) return copiar(roteiroDa(ref), "Copiado ✓");
+        if (op.dataset.usarOp) {
+          if (x.texto.trim() && !(await A.confirmar("Trocar o roteiro?", "O que está escrito agora vai ser substituído por essa opção.", { sim: "Trocar" }))) return;
+          x.texto = roteiroDa(ref); x.em = Date.now(); salvar(); desenharLista();
+          const ta = $("#pg-rot-texto"); ta.value = x.texto; desenharTempo(); ta.scrollIntoView({ behavior: "smooth", block: "center" });
+          A.toast("Foi pro roteiro ✓ Edite à vontade");
+          return;
+        }
+        m.descartados = m.descartados || [];
+        if (op.dataset.descartarOp) m.descartados.push(n); else m.descartados = m.descartados.filter((d) => d !== n);
+        salvar(); desenharConversa();
+        return;
       }
       if (e.target.closest("[data-apagar-rot]")) {
-        if (!(await A.confirmar("Apagar roteiro?", `"${x.titulo}" será apagado deste navegador.`, { sim: "Apagar", perigo: true }))) return;
+        if (!(await A.confirmar("Apagar roteiro?", `"${x.titulo}" será apagado.`, { sim: "Apagar", perigo: true }))) return;
         lista = lista.filter((y) => y.id !== x.id);
         if (!lista.length) lista = [novoRoteiro()];
         atual = lista[0].id; salvar(); desenharLista(); desenharEditor();

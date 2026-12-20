@@ -1609,3 +1609,30 @@ article.pb-card { display: grid; }
 .pg-cor-troca span { font-family: var(--fonte); }
 
 .pd-abas { margin-bottom: 14px; flex-wrap: wrap; }
+
+/* Roteiros: briefing + Claude */
+.pg-rot-rede { margin: -4px 0 14px; }
+.pg-rot-brief { border: 1px dashed var(--borda); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; background: var(--creme); }
+.pg-rot-brief .campo { background: var(--superficie); margin: 8px 0 4px; }
+.pg-rot-brief-vazio, .pg-rot-brief-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pg-rot-brief-bts { display: flex; gap: 6px; flex-wrap: wrap; }
+.pg-rot-texto { min-height: 260px; line-height: 1.55; }
+.pg-rot-tom { margin-top: 12px; }
+.pg-rot-ia { margin-top: 22px; border-top: 1px solid var(--borda); padding-top: 18px; }
+.pg-rot-ia-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.pg-rot-ia-cab h3 { margin: 0; font-size: 21px; }
+.pg-rot-ia-cab em { color: var(--destaque); }
+.pg-rot-chat { display: grid; gap: 10px; max-height: 560px; overflow-y: auto; padding: 2px; margin-bottom: 10px; }
+.pg-rot-chat-vazio { margin: 0; }
+.pg-rot-msg { border-radius: 14px; padding: 10px 12px; font-size: 14px; white-space: pre-wrap; max-width: 92%; }
+.pg-rot-msg p { margin: 0 0 8px; } .pg-rot-msg p:last-child { margin-bottom: 0; }
+.pg-rot-msg.eu { justify-self: end; background: var(--destaque); color: #fff; }
+.pg-rot-msg.ia { justify-self: start; background: var(--creme); width: 92%; white-space: normal; }
+.pg-rot-pensando { color: var(--texto-2); font-style: italic; }
+.pg-rot-op { background: var(--superficie); border: 1px solid var(--borda); border-radius: 12px; padding: 12px; margin: 8px 0; }
+.pg-rot-op-txt { white-space: pre-wrap; line-height: 1.55; }
+.pg-rot-op-bts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.pg-rot-op.descartado { display: flex; align-items: center; justify-content: space-between; opacity: .7; padding: 8px 12px; }
+.pg-rot-pedir { display: flex; gap: 8px; align-items: flex-end; }
+.pg-rot-pedir .campo { flex: 1; resize: vertical; }
+@media (max-width: 760px) { .pg-rot-msg, .pg-rot-msg.ia { max-width: 100%; width: 100%; } .pg-rot-pedir { flex-direction: column; align-items: stretch; } }

@@ -400,5 +400,14 @@
     ligar(pag);
   }
 
-  window.Publis = { abrir };
+  /** Abre uma publi pelo id (usado pelo Quadro de produção). Devolve true se mudou. */
+  async function editar(id) {
+    A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
+    dados = ler();
+    const p = dados && dados.publis ? dados.publis.find((x) => x.id === id) : null;
+    if (!p) { A.toast("Essa publi não está neste navegador"); return false; }
+    return abrirPubli(p);
+  }
+
+  window.Publis = { abrir, editar };
 })();

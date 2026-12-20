@@ -402,11 +402,7 @@
           </section>
           <section class="pl-card pl-producao" aria-label="Produção">
             <div class="sec-tit"><span class="sobre">Produção</span><h2 class="tit-serif">Quadro de <em>conteúdo</em></h2></div>
-            <div class="pl-kanban-mini">
-              ${[["Ideia", "lavanda"], ["Roteiro", "manteiga"], ["Gravar", "rosinha"], ["Editar", "pessego"], ["Postado", "salvia"]]
-                .map(([n, c]) => `<div class="pl-col" style="--bg:var(--${c})"><b>${n}</b><span>0</span></div>`).join("")}
-            </div>
-            <a class="pl-link" href="#/producao">Abrir quadro ${SETA}</a>
+            <div id="pl-producao"><p class="muted">Carregando...</p></div>
           </section>
         </div>
       </div>`;
@@ -416,6 +412,7 @@
     carregarAlcance();
     carregarAutomacao();
     if (window.Tarefas) Tarefas.miniInicio($("#pl-afazer"));
+    if (window.Producao) Producao.miniInicio($("#pl-producao"));
     clearInterval(relogio);
     relogio = setInterval(() => {
       if (!$("#pl-prox")) { clearInterval(relogio); return; }

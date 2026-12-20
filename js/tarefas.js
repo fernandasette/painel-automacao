@@ -291,7 +291,7 @@
 
   function linhaHtml(t, { semLigado = false } = {}) {
     const lig = !semLigado && t.ligado_titulo
-      ? `<span class="tf-chip" style="--cor:${esc(t.ligado_cor || "#E0457F")}">${t.ligado_tipo === "publi" ? "Publi · " : ""}${esc(t.ligado_titulo)}</span>` : "";
+      ? `<span class="tf-chip" style="--cor:${esc(t.ligado_cor || "#E0457F")}">${t.ligado_tipo === "publi" ? "Publi · " : t.ligado_tipo === "conteudo" ? "Conteúdo · " : ""}${esc(t.ligado_titulo)}</span>` : "";
     return `
       <div class="tf-linha ${t.feito ? "feito" : ""} ${atrasada(t) ? "atrasada" : ""}">
         <label class="tf-check" title="${t.feito ? "Desmarcar" : "Marcar como feita"}"><input type="checkbox" data-marcar="${esc(t.id)}" ${t.feito ? "checked" : ""}><span></span></label>
@@ -432,7 +432,7 @@
 
     const r = await A.modal(`
       <div class="tf-montar">
-        <span class="sobre">${ligado.tipo === "publi" ? "Publi" : "Compromisso"}${base ? ` · ${dataCurta(base)}` : ""}</span>
+        <span class="sobre">${ligado.tipo === "publi" ? "Publi" : ligado.tipo === "conteudo" ? "Conteúdo · gravar" : "Compromisso"}${base ? ` · ${dataCurta(base)}` : ""}</span>
         <h2 class="tit-serif">O que fazer antes de <em>${esc(ligado.titulo)}</em></h2>
         <div class="tf-modelos">
           <span class="pequeno">Começar com:</span>
@@ -682,7 +682,7 @@
         const mostrar = ui.feitas ? l : l.filter((t) => !t.feito);
         return `<section class="tf-comp ${passou ? "passou" : ""}" style="--cor:${esc(lig.cor || "#E0457F")}">
           <div class="tf-comp-topo">
-            <div><span class="tf-chip" style="--cor:${esc(lig.cor || "#E0457F")}">${lig.tipo === "publi" ? "Publi" : lig.quando ? esc(dataCurta(new Date(lig.quando))) : "Compromisso"}</span><h3>${esc(lig.titulo)}</h3></div>
+            <div><span class="tf-chip" style="--cor:${esc(lig.cor || "#E0457F")}">${lig.tipo === "publi" ? "Publi" : lig.tipo === "conteudo" ? "Conteúdo" : lig.quando ? esc(dataCurta(new Date(lig.quando))) : "Compromisso"}</span><h3>${esc(lig.titulo)}</h3></div>
             ${progressoHtml(l)}
           </div>
           ${ordenar(mostrar).map((t) => linhaHtml(t, { semLigado: true })).join("")}
@@ -767,7 +767,7 @@
     const desenhar = () => {
       const l = (cache || []).filter((t) => chaveT(t) === chaveLig(ligado));
       el.innerHTML = `
-        <div class="tf-bloco-topo"><span class="sobre">${ligado.tipo === "publi" ? "Preparação" : "O que fazer antes"}</span>${l.length ? progressoHtml(l) : ""}</div>
+        <div class="tf-bloco-topo"><span class="sobre">${ligado.tipo === "publi" ? "Preparação" : ligado.tipo === "conteudo" ? "Tarefas deste conteúdo" : "O que fazer antes"}</span>${l.length ? progressoHtml(l) : ""}</div>
         ${ordenar(l).map((t) => linhaHtml(t, { semLigado: true })).join("")}
         <div class="tf-bloco-add">
           <input class="campo" data-bloco-novo placeholder="Nova tarefa e Enter (ex.: pedir o buquê)" maxlength="300">
@@ -803,5 +803,14 @@
     return montarLista(ligado);
   }
 
-  window.Tarefas = { abrir, miniInicio, blocoLigado, montarLista, sugerirLista, dePubli };
+  /** Quantas tarefas (feitas / total) cada compromisso, publi ou conteúdo tem. */
+  async function resumo() {
+    A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
+    await listar();
+    const m = new Map();
+    (cache || []).forEach((t) => { const k = chaveT(t); if (!k) return; const r = m.get(k) || { f: 0, n: 0 }; r.n++; if (t.feito) r.f++; m.set(k, r); });
+    return m;
+  }
+
+  window.Tarefas = { abrir, miniInicio, blocoLigado, montarLista, sugerirLista, dePubli, resumo };
 })();

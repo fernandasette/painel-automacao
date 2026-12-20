@@ -40,48 +40,18 @@
   // TAREFAS (prévia)
   // ------------------------------------------------------------------
   // ------------------------------------------------------------------
-  // PRODUÇÃO (prévia do quadro)
-  // ------------------------------------------------------------------
-  function telaProducao(pag) {
-    const card = (t, tipo, data, prog) => `
-      <div class="pg-kcard">
-        <span class="pg-tag ${tipo === "Publi" ? "publi" : ""}">${tipo}</span>
-        <b>${esc(t)}</b>
-        <div class="pg-kcard-rodape"><span>${esc(data)}</span>${prog ? `<span>${prog}</span>` : ""}</div>
-      </div>`;
-    const colunas = [
-      ["Ideia", "lavanda", [card("Rotina de skincare da noite", "Orgânico", "sem data"), card("Tour pela cozinha nova", "Orgânico", "sem data")]],
-      ["Roteiro", "manteiga", [card("Eudora: buquê de presente", "Publi", "qui 14h", "1/3")]],
-      ["Gravar", "rosinha", [card("5 cafés em BH", "Orgânico", "sex 9h30", "2/4"), card("Unboxing da marca", "Publi", "sáb", "0/2")]],
-      ["Editar", "pessego", [card("Compras do mês", "Orgânico", "dom")]],
-      ["Postado", "salvia", [card("Look do dia", "Orgânico", "ter")]],
-    ];
-    pag.innerHTML = `
-      ${A.cabecalho({ sobre: "Planejar", titulo: "Quadro de <em>produção</em>", sub: "Do roteiro ao post: cada conteúdo e cada publi num lugar só.", acoes: `<button class="btn primario" disabled title="Em breve">+ Novo conteúdo</button>` })}
-      ${breve("Arraste os cartões entre as colunas. Cada publi vai ter briefing, valor, prazo e pagamento, e os prazos entram no Início e na agenda.")}
-      <div class="pg-kanban">
-        ${colunas.map(([n, cor, cards]) => `
-          <section class="pg-kcol" style="--bg:var(--${cor})">
-            <div class="pg-kcol-topo"><b>${n}</b><span>${cards.length}</span></div>
-            ${cards.join("")}
-            <span class="pg-add">+ Adicionar</span>
-          </section>`).join("")}
-      </div>
-      ${exemplo}`;
-  }
-
-  // ------------------------------------------------------------------
   // IDEIAS (anotar funciona; sugestões são exemplo)
   // ------------------------------------------------------------------
+  const SETA_P = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
   function telaIdeias(pag) {
     const desenhar = () => {
       const lista = ler("ideias_v1", []);
       $("#pg-ideias-lista").innerHTML = lista.length
-        ? lista.map((i, k) => `<li><span>${esc(i.t)}</span><button class="btn fantasma pequeno" data-apagar="${k}" aria-label="Apagar ideia">✕</button></li>`).join("")
+        ? lista.map((i, k) => `<li><span>${esc(i.t)}</span><button class="btn contorno pequeno" data-quadro="${k}" title="Levar pro Quadro de produção">Pro quadro ${SETA_P}</button><button class="btn fantasma pequeno" data-apagar="${k}" aria-label="Apagar ideia">✕</button></li>`).join("")
         : `<li class="pg-vazio">Nenhuma ideia anotada ainda. Escreva acima e aperte Enter.</li>`;
     };
     pag.innerHTML = `
-      ${A.cabecalho({ sobre: "Planejar", titulo: "Banco de <em>ideias</em>", sub: "Anote na hora que a ideia aparecer. Depois ela vira conteúdo no quadro." })}
+      ${A.cabecalho({ sobre: "Planejar", titulo: "Banco de <em>ideias</em>", sub: "Anote na hora que a ideia aparecer. Depois é só mandar pro quadro de produção." })}
       <div class="pg-duas">
         <section class="pl-card">
           ${titulo("Anotar", "Ideia <em>rápida</em>")}
@@ -106,7 +76,18 @@
       i.value = "";
       desenhar();
     });
-    pag.onclick = (e) => {
+    pag.onclick = async (e) => {
+      const q = e.target.closest("[data-quadro]");
+      if (q && window.Producao) {
+        const l = ler("ideias_v1", []);
+        const ideia = l[Number(q.dataset.quadro)];
+        if (!ideia || !(await Producao.criarDeIdeia(ideia.t))) return;
+        l.splice(Number(q.dataset.quadro), 1);
+        gravar("ideias_v1", l);
+        desenhar();
+        A.toast("Foi pro quadro, na coluna Ideia ✓");
+        return;
+      }
       const b = e.target.closest("[data-apagar]");
       if (!b) return;
       const l = ler("ideias_v1", []);
@@ -265,7 +246,7 @@ TOM DE VOZ
   // ------------------------------------------------------------------
   // Entrada
   // ------------------------------------------------------------------
-  const TELAS = { tarefas: (pag) => (window.Tarefas ? Tarefas.abrir(pag) : null), producao: telaProducao, ideias: telaIdeias, roteiros: telaRoteiros, carrossel: (pag) => (window.Carrossel ? Carrossel.abrir(pag) : null), publis: (pag) => (window.Publis ? Publis.abrir(pag) : null), marca: telaMarca };
+  const TELAS = { tarefas: (pag) => (window.Tarefas ? Tarefas.abrir(pag) : null), producao: (pag) => (window.Producao ? Producao.abrir(pag) : null), ideias: telaIdeias, roteiros: telaRoteiros, carrossel: (pag) => (window.Carrossel ? Carrossel.abrir(pag) : null), publis: (pag) => (window.Publis ? Publis.abrir(pag) : null), marca: telaMarca };
 
   function abrir(pag, qual) {
     A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;

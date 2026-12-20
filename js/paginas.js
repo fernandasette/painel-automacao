@@ -219,32 +219,6 @@
   }
 
   // ------------------------------------------------------------------
-  // PUBLIS (prévia)
-  // ------------------------------------------------------------------
-  function telaPublis(pag) {
-    const publi = (marca, campanha, status, cls, valor, prazo, pagos, entregas) => {
-      const feitas = entregas.filter((x) => x[0]).length;
-      return `
-        <section class="pl-card pg-publi">
-          <div class="pg-publi-topo"><div><h3 class="tit-serif">${esc(marca)}</h3><span class="pequeno">${esc(campanha)}</span></div><span class="pg-status ${cls}">${esc(status)}</span></div>
-          <div class="pg-publi-nums"><div><span>Valor</span><b>${valor}</b></div><div><span>Prazo</span><b>${prazo}</b></div><div><span>A receber</span><b>${pagos}</b></div></div>
-          <span class="sobre">Entregas · ${Math.round((feitas / entregas.length) * 100)}%</span>
-          <div class="pl-progresso"><i style="width:${Math.round((feitas / entregas.length) * 100)}%"></i></div>
-          <ul class="pg-lista">${entregas.map(([f, t, d]) => check(f, `${t} · ${d}`)).join("")}</ul>
-        </section>`;
-    };
-    pag.innerHTML = `
-      ${A.cabecalho({ sobre: "Medir", titulo: "Suas <em>publis</em>", sub: "Cada campanha com entregas, prazos e onde está o dinheiro.", acoes: `<button class="btn primario" disabled title="Em breve">+ Nova publi</button>` })}
-      ${breve("Cada publi vai ter briefing, valor, prazo, entregas e pagamentos. Os prazos aparecem no Início e na agenda, e dá pra ver quanto falta receber no mês.")}
-      <div class="pg-publis">
-        ${publi("Marca de beleza", "Lançamento de batom", "Em andamento", "andamento", "R$ X.XXX", "12/jan", "R$ X.XXX", [[true, "Roteiro aprovado", "05/jan"], [false, "1 reels", "12/jan"], [false, "3 stories", "12/jan"]])}
-        ${publi("Floricultura", "Dia dos namorados", "Aguardando pagamento", "pagamento", "R$ X.XXX", "entregue", "R$ X.XXX", [[true, "1 reels", "02/jan"], [true, "Stories com link", "02/jan"]])}
-        ${publi("App de delivery", "Verão", "Planejando", "planejando", "R$ X.XXX", "30/jan", "R$ X.XXX", [[false, "Briefing", "15/jan"], [false, "2 TikToks", "30/jan"]])}
-      </div>
-      ${exemplo}`;
-  }
-
-  // ------------------------------------------------------------------
   // MARCA (cores, fontes, palavras e prompt pro Claude)
   // ------------------------------------------------------------------
   const CORES_MARCA = [
@@ -319,7 +293,7 @@ TOM DE VOZ
   // ------------------------------------------------------------------
   // Entrada
   // ------------------------------------------------------------------
-  const TELAS = { tarefas: telaTarefas, producao: telaProducao, ideias: telaIdeias, roteiros: telaRoteiros, carrossel: (pag) => (window.Carrossel ? Carrossel.abrir(pag) : null), publis: telaPublis, marca: telaMarca };
+  const TELAS = { tarefas: telaTarefas, producao: telaProducao, ideias: telaIdeias, roteiros: telaRoteiros, carrossel: (pag) => (window.Carrossel ? Carrossel.abrir(pag) : null), publis: (pag) => (window.Publis ? Publis.abrir(pag) : null), marca: telaMarca };
 
   function abrir(pag, qual) {
     A = window.App; esc = A.esc; $ = A.$; $$ = A.$$;
